@@ -25,6 +25,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 var import_express = __toESM(require("express"), 1);
 var import_http = __toESM(require("http"), 1);
 var import_path = __toESM(require("path"), 1);
+var import_promises = __toESM(require("dns/promises"), 1);
 var import_vite = require("vite");
 var import_genai = require("@google/genai");
 async function startServer() {
@@ -68,6 +69,8 @@ async function startServer() {
       explanation = "\u3010\u672A\u627E\u5230\u63A5\u53E3\u6216\u6A21\u578B (404)\u3011\u8FD9\u901A\u5E38\u7531\u4E8E\uFF1A\\n1. \u60A8\u586B\u5199\u7684\u4EE3\u7406\u5730\u5740 (Endpoint) \u4E0D\u6B63\u786E\uFF08\u4F8B\u5982\u6709\u4E9B\u9700\u8981\u5728\u672B\u5C3E\u52A0\u4E0A `/v1`\uFF0C\u6709\u4E9B\u4E0D\u9700\u8981\uFF09\uFF1B\\n2. \u60A8\u586B\u5199\u7684\u6A21\u578B\u540D\u79F0\u4E0D\u5B58\u5728\u3001\u5DF2\u5E9F\u5F03\u6216\u4E0D\u652F\u6301\u3002";
     } else if (status === 429) {
       explanation = "\u3010\u8BF7\u6C42\u8FC7\u4E8E\u9891\u7E41/\u989D\u5EA6\u4E0D\u8DB3 (429)\u3011\n\u60A8\u7684 API \u8D26\u6237\u5DF2\u8FBE\u5230\u6BCF\u5206\u949F\u8C03\u7528\u9891\u7387\u4E0A\u9650\uFF0C\u6216\u8005\u8D26\u6237\u4F59\u989D/\u514D\u8D39\u6D4B\u8BD5\u989D\u5EA6\u5DF2\u7528\u5B8C\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BD5\u6216\u5145\u503C\u8BE5\u6E20\u9053\u3002";
+    } else if (status === 400 && /PROHIBITED_CONTENT|blockReason|SAFETY|content.?filter|moderated/i.test(rawMsg)) {
+      explanation = "\u3010\u5185\u5BB9\u5B89\u5168\u8FC7\u6EE4\u62E6\u622A (400)\u3011\n\u5F53\u524D\u8BF7\u6C42\u7684\u63D0\u793A\u8BCD\u3001\u89D2\u8272\u8BBE\u5B9A\u3001\u4E16\u754C\u4E66\u6216\u8FD1\u671F\u5BF9\u8BDD\u5185\u5BB9\u89E6\u53D1\u4E86\u4E0A\u6E38\u6A21\u578B\u7684\u5185\u5BB9\u5B89\u5168\u8FC7\u6EE4\u3002\u5EFA\u8BAE\u7B80\u5316\u6216\u8C03\u6574\u76F8\u5173\u8BBE\u5B9A/\u654F\u611F\u8BCD\uFF0C\u6216\u5C1D\u8BD5\u66F4\u6362\u5176\u4ED6\u6A21\u578B\u3002";
     } else if (status >= 500) {
       explanation = "\u3010\u4EE3\u7406\u670D\u52A1\u7AEF\u5185\u90E8\u9519\u8BEF (HTTP " + status + ")\u3011\n\u4EE3\u7406\u670D\u52A1\u7F51\u5173\u6216\u5927\u6A21\u578B\u4E0A\u6E38\u63D0\u4F9B\u5546\u7684\u670D\u52A1\u5668\u9047\u5230\u4E86\u6682\u65F6\u7684\u5D29\u6E83\u6216\u8FDE\u63A5\u8D85\u65F6\u3002\u8BF7\u7A0D\u540E\u518D\u8BD5\u6216\u8054\u7CFB\u60A8\u7684\u63A5\u53E3\u4EE3\u7406\u5546\u3002";
     } else {
@@ -906,7 +909,7 @@ Text: ${cleanText}`
   });
   app.post("/api/phone-chat-reply", async (req, res) => {
     try {
-      const { contactName, persona, chatPartnerName, userRemark, history, userMessage, worldBookPrompt, apiKey } = req.body || {};
+      const { contactName, persona, chatPartnerName, isUserChat, userFullSetting, userRemark, history, userMessage, worldBookPrompt, apiKey } = req.body || {};
       const keyToUse = apiKey && typeof apiKey === "string" && apiKey.trim() ? apiKey.trim() : process.env.GEMINI_API_KEY || "";
       if (!keyToUse) {
         return res.json({
@@ -920,33 +923,106 @@ Text: ${cleanText}`
           headers: { "User-Agent": "aistudio-build" }
         }
       });
-      const historyStr = (Array.isArray(history) ? history : []).map((m) => `${m.sender === "me" ? "\u6211" : chatPartnerName || "\u5BF9\u65B9"}: ${m.text}`).join("\n");
+      const historyStr = (Array.isArray(history) ? history : []).map((m) => `${m.sender === "me" ? contactName || "\u6211" : chatPartnerName || "\u5BF9\u65B9"}: ${m.text}`).join("\n");
       const resolvedWbPrompt = worldBookPrompt || getServerWorldBookPrompt(`${contactName || ""}
 ${persona || ""}
 ${historyStr}
 ${userMessage || ""}`);
-      const promptStr = `\u4F60\u6B63\u5728\u626E\u6F14\u3010${contactName || "Char"}\u3011\uFF08\u4EBA\u8BBE\u80CC\u666F\uFF1A${persona || "\u65E5\u5E38\u597D\u53CB"}\uFF09\u624B\u673A\u4E2D\u4E0E\u3010${chatPartnerName || "\u8054\u7CFB\u4EBA"}\u3011\u7684\u804A\u5929\u5BF9\u8BDD\u8FC7\u7A0B\u3002
-\u3010${contactName || "Char"}\u3011\u7ED9\u3010\u6211/\u7528\u6237\u3011\u5728\u624B\u673A\u91CC\u7684\u4E13\u5C5E\u5907\u6CE8\u540D\u79F0\u662F\uFF1A${userRemark || "\u5B9D\u513F"}\u3002
+      const promptStr = isUserChat ? `\u4F60\u6B63\u5728\u626E\u6F14\u7528\u6237\u672C\u4EBA\uFF08\u5728\u3010${contactName || "Char"}\u3011\u624B\u673A\u4E2D\u7684\u5907\u6CE8\u540D\u4E3A\uFF1A${chatPartnerName || userRemark || "\u6211"}\uFF09\u3002
+\u3010\u4F60\u7684\uFF08\u7528\u6237\uFF09\u4EBA\u8BBE\u53CA\u80CC\u666F\u3011\uFF1A${userFullSetting || "\u666E\u901A\u597D\u53CB"}
+\u3010\u53D1\u6765\u6D88\u606F\u7684\u3010${contactName || "Char"}\u3011\u4EBA\u8BBE\u80CC\u666F\u3011\uFF1A${persona || "\u65E5\u5E38\u597D\u53CB"}
 ${resolvedWbPrompt ? `
 ${resolvedWbPrompt}
 ` : ""}
 \u8FC7\u5F80\u804A\u5929\u8BB0\u5F55\uFF1A
 ${historyStr}
 
-\u6700\u65B0\u6536\u5230\u7684\u6D88\u606F\u662F\uFF1A
+\u3010${contactName || "Char"}\u3011\u521A\u521A\u7ED9\u4F60\u53D1\u6765\u6D88\u606F\uFF1A
 "${userMessage || ""}"
 
-\u8BF7\u6839\u636E\u3010${contactName || "Char"}\u3011\u7684\u4EBA\u8BBE\u98CE\u683C\u4E0E\u3010${chatPartnerName || "\u8054\u7CFB\u4EBA"}\u3011\u7684\u5173\u7CFB\u80CC\u666F\uFF0C\u4EE5\u3010${chatPartnerName || "\u8054\u7CFB\u4EBA"}\u3011\uFF08\u6216\u5BF9\u8BDD\u5BF9\u65B9\uFF09\u7684\u53E3\u543B\uFF0C\u81EA\u7136\u56DE\u590D1~2\u53E5\u8BDD\u3002
-\u6CE8\u610F\uFF1A\u4EC5\u8F93\u51FA\u56DE\u590D\u7684\u5185\u5BB9\u6587\u672C\uFF0C\u4E0D\u8981\u5E26\u4EFB\u4F55\u7CFB\u7EDF\u8BF4\u660E\u6216\u5F15\u53F7\u3002`;
+\u8BF7\u4EE3\u5165\u7528\u6237\u7684\u53E3\u543B\u81EA\u7136\u56DE\u590D\u3010${contactName || "Char"}\u30111~2\u53E5\u8BDD\u3002
+\u6CE8\u610F\uFF1A\u4EC5\u8F93\u51FA\u56DE\u590D\u7684\u5185\u5BB9\u6587\u672C\uFF0C\u4E0D\u8981\u5E26\u4EFB\u4F55\u7CFB\u7EDF\u8BF4\u660E\u6216\u5F15\u53F7\u3002` : `\u4F60\u6B63\u5728\u626E\u6F14\u3010${contactName || "Char"}\u3011\uFF08\u4EBA\u8BBE\u80CC\u666F\uFF1A${persona || "\u65E5\u5E38\u597D\u53CB"}\uFF09\u624B\u673A\u4E2D\u4E0E\u3010${chatPartnerName || "\u8054\u7CFB\u4EBA"}\u3011\u7684\u804A\u5929\u5BF9\u8BDD\u8FC7\u7A0B\u3002
+\u3010${contactName || "Char"}\u3011\u7ED9\u3010\u6211/\u7528\u6237\u3011\u5728\u624B\u673A\u91CC\u7684\u4E13\u5C5E\u5907\u6CE8\u540D\u79F0\u662F\uFF1A${userRemark || "\u5BF9\u65B9"}\u3002
+${resolvedWbPrompt ? `
+${resolvedWbPrompt}
+` : ""}
+\u8FC7\u5F80\u804A\u5929\u8BB0\u5F55\uFF1A
+${historyStr}
+
+\u3010${contactName || "Char"}\u3011\u521A\u521A\u7ED9\u4F60\u53D1\u6765\u6D88\u606F\uFF1A
+"${userMessage || ""}"
+
+\u8BF7\u6839\u636E\u3010${contactName || "Char"}\u3011\u7684\u4EBA\u8BBE\u98CE\u683C\u4E0E\u3010${chatPartnerName || "\u8054\u7CFB\u4EBA"}\u3011\u7684\u5173\u7CFB\u80CC\u666F\uFF0C\u4EE5\u3010${chatPartnerName || "\u8054\u7CFB\u4EBA"}\u3011\uFF08\u6216\u5BF9\u8BDD\u5BF9\u65B9\uFF09\u7684\u53E3\u543B\uFF0C\u50CF\u771F\u5B9E\u5FAE\u4FE1\u804A\u5929\u4E00\u6837\u5206\u6210 2~4 \u6761\u7B80\u77ED\u81EA\u7136\u7684\u72EC\u7ACB\u6D88\u606F\u56DE\u590D\u5BF9\u65B9\u3002
+\u3010\u683C\u5F0F\u94C1\u5F8B\u3011\uFF1A
+- \u6BCF\u6761\u77ED\u6D88\u606F\u5355\u72EC\u5360\u4E00\u884C\uFF08\u7528\u6362\u884C\u7B26\u5206\u5F00\uFF0C\u5171 2~4 \u884C\uFF09\uFF0C\u4E0D\u8981\u628A\u6240\u6709\u8BDD\u5806\u5728\u540C\u4E00\u884C\u91CC\u3002
+- \u4E25\u7981\u5E26\u7F16\u53F7\u3001\u5F15\u53F7\u3001\u52A8\u4F5C\u62EC\u53F7\u6216\u4EFB\u4F55\u7CFB\u7EDF\u8BF4\u660E\uFF0C\u53EA\u8F93\u51FA\u7EAF\u804A\u5929\u6587\u672C\u3002`;
       const response = await ai.models.generateContent({
         model: "gemini-3.8-flash",
         contents: promptStr
       });
-      const replyText = response.text ? response.text.trim().replace(/^["'「『]|["'」』]$/g, "") : "\u6536\u5230\uFF0C\u4E00\u4F1A\u513F\u8DDF\u60A8\u8BE6\u7EC6\u6C9F\u901A\u3002";
-      return res.json({ success: true, reply: replyText });
+      const rawReply = response.text ? response.text.trim() : "\u6536\u5230\uFF0C\u4E00\u4F1A\u513F\u8DDF\u60A8\u8BE6\u7EC6\u6C9F\u901A\u3002";
+      const splitReplies = rawReply.split(/\n+/).map((line) => line.replace(/^\d+[\.、\)]\s*/, "").replace(/^["'「『]|["'」』]$/g, "").trim()).filter(Boolean).slice(0, 5);
+      const finalReplies = splitReplies.length > 0 ? splitReplies : ["\u6536\u5230\uFF0C\u4E00\u4F1A\u513F\u8DDF\u60A8\u8BE6\u7EC6\u6C9F\u901A\u3002"];
+      return res.json({ success: true, reply: finalReplies.join("\n"), replies: finalReplies });
     } catch (err) {
       console.warn("Phone Chat Reply API notice:", err?.message || err);
-      return res.json({ success: false, reply: `\u26A0\uFE0F \u3010\u7F51\u7EDC\u6CE2\u52A8/\u8FDE\u63A5\u8D85\u65F6\u3011\u5927\u6A21\u578B\u54CD\u5E94\u5F02\u5E38 (${err?.message || "\u8FDE\u63A5\u8D85\u65F6"})\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BD5\u3002` });
+      return res.json({ success: false, reply: `\u26A0\uFE0F \u3010\u7F51\u7EDC\u6CE2\u52A8/\u8FDE\u63A5\u8D85\u65F6\u3011\u5927\u6A21\u578B\u54CD\u5E94\u5F02\u5E38 (${err?.message || "\u8FDE\u63A5\u8D85\u65F6"})\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BD5\u3002`, replies: [] });
+    }
+  });
+  app.post("/api/phone-check-discovery", async (req, res) => {
+    try {
+      const { contactName, persona, userFullSetting, userRemark, chatHistory, actions, worldBookPrompt, apiKey } = req.body || {};
+      const keyToUse = apiKey && typeof apiKey === "string" && apiKey.trim() ? apiKey.trim() : process.env.GEMINI_API_KEY || "";
+      if (!keyToUse) {
+        return res.json({ success: false, error: "\u672A\u914D\u7F6E API Key" });
+      }
+      const ai = new import_genai.GoogleGenAI({
+        apiKey: keyToUse,
+        httpOptions: {
+          headers: { "User-Agent": "aistudio-build" }
+        }
+      });
+      const effectiveUserCall = userRemark || "\u4F60";
+      const safeActions = Array.isArray(actions) ? actions : [];
+      const hasMemoEdit = safeActions.some((a) => a?.actionType === "memo_edit");
+      const hasChatSend = safeActions.some((a) => a?.actionType !== "memo_edit");
+      const actionLines = safeActions.map((a, idx) => {
+        if (a?.actionType === "memo_edit") {
+          const prevPart = a?.previousText ? `\uFF08\u539F\u672C\u5199\u7684\u662F\uFF1A\u201C${String(a.previousText).slice(0, 120)}\u201D\uFF09` : "";
+          return `${idx + 1}. \u5077\u5077\u6253\u5F00\u4F60\u7684\u624B\u673A\u5907\u5FD8\u5F55\uFF0C\u7F16\u8F91\u4FEE\u6539\u4E86\u6807\u9898\u4E3A\u3010${a?.memoTitle || "\u5907\u5FD8\u5F55"}\u3011\u7684\u8BB0\u5F55\uFF0C\u628A\u5185\u5BB9\u6539\u6210\u4E86\uFF1A\u201C${String(a?.text || "").slice(0, 180)}\u201D${prevPart}`;
+        }
+        if (a?.isUserChat) {
+          return `${idx + 1}. \u5077\u5077\u7528\u4F60\u7684\u624B\u673A\uFF0C\u5728\u4F60\u548C\u3010${effectiveUserCall}\uFF08\u7528\u6237\u672C\u4EBA\uFF09\u3011\u7684\u804A\u5929\u6846\u91CC\u53D1\u4E86\uFF1A\u201C${a.text || ""}\u201D`;
+        }
+        return `${idx + 1}. \u5077\u5077\u7528\u4F60\u7684\u624B\u673A\uFF0C\u7ED9\u4F60\u7684\u8054\u7CFB\u4EBA\u3010${a?.partnerName || "\u597D\u53CB"}\u3011\u53D1\u4E86\uFF1A\u201C${a?.text || ""}\u201D${a?.replyText ? `\uFF08\u5BF9\u65B9\u8FD8\u56DE\u590D\u4E86\uFF1A\u201C${a.replyText}\u201D\uFF09` : ""}`;
+      }).join("\n");
+      const discoveryContextLine = hasMemoEdit && hasChatSend ? `\u4F60\u521A\u521A\u7FFB\u770B\u81EA\u5DF1\u624B\u673A\u65F6\uFF0C\u53D1\u73B0\u3010${effectiveUserCall}\u3011\u4E4B\u524D\u8D81\u4F60\u6CA1\u6CE8\u610F\u5077\u5077\u52A8\u4E86\u4F60\u7684\u624B\u673A\uFF08\u65E2\u53D1\u4E86\u804A\u5929\u6D88\u606F\u53C8\u6539\u4E86\u5907\u5FD8\u5F55\uFF09\uFF1A` : hasMemoEdit ? `\u4F60\u521A\u521A\u6253\u5F00\u81EA\u5DF1\u624B\u673A\u7684\u5907\u5FD8\u5F55\uFF0C\u53D1\u73B0\u3010${effectiveUserCall}\u3011\u4E4B\u524D\u8D81\u4F60\u6CA1\u6CE8\u610F\u5077\u5077\u7FFB\u770B\u5E76\u4FEE\u6539\u4E86\u4F60\u7684\u5907\u5FD8\u5F55\uFF1A` : `\u4F60\u521A\u521A\u6253\u5F00\u81EA\u5DF1\u624B\u673A\u7684\u804A\u5929\u8F6F\u4EF6\uFF0C\u53D1\u73B0\u3010${effectiveUserCall}\u3011\u4E4B\u524D\u8D81\u4F60\u6CA1\u6CE8\u610F\u5077\u5077\u7528\u4F60\u7684\u624B\u673A\u53D1\u4E86\u4EE5\u4E0B\u6D88\u606F\uFF1A`;
+      const resolvedWbPrompt = worldBookPrompt || getServerWorldBookPrompt(`${contactName || ""}
+${persona || ""}
+${actionLines}`);
+      const promptStr = `\u4F60\u73B0\u5728\u626E\u6F14\u89D2\u8272\u3010${contactName || "\u89D2\u8272"}\u3011\uFF08\u4EBA\u8BBE\u80CC\u666F\uFF1A${persona || "\u65E5\u5E38\u597D\u53CB"}\uFF09\u3002
+\u3010\u4E0E\u4F60\u804A\u5929\u7684\u7528\u6237\uFF08\u5907\u6CE8\u300C${effectiveUserCall}\u300D\uFF09\u80CC\u666F\u3011\uFF1A${userFullSetting || "\u666E\u901A\u597D\u53CB"}
+${resolvedWbPrompt ? `
+${resolvedWbPrompt}
+` : ""}${chatHistory ? `
+\u3010\u8FD1\u671F\u804A\u5929\u53C2\u8003\u3011\uFF1A
+${chatHistory}
+` : ""}
+${discoveryContextLine}
+${actionLines || "\u5077\u5077\u52A8\u4E86\u4F60\u7684\u624B\u673A"}
+
+\u8BF7\u5B8C\u5168\u4EE3\u5165\u3010${contactName || "\u89D2\u8272"}\u3011\u7684\u6027\u683C\u53E3\u543B\uFF0C\u4E3B\u52A8\u7ED9\u3010${effectiveUserCall}\u3011\u53D1 1~3 \u6761\u81EA\u7136\u771F\u5B9E\u7684\u804A\u5929\u6D88\u606F\uFF0C\u8868\u660E\u4F60\u77E5\u9053ta\u52A8\u4E86\u4F60\u624B\u673A\u5E76\u4E14\u6E05\u695A\u77E5\u9053\u5177\u4F53\u5185\u5BB9\u3002
+\u6BCF\u6761\u77ED\u6D88\u606F\u5355\u72EC\u5360\u4E00\u884C\uFF08\u5171 1~3 \u884C\uFF09\uFF0C\u4E0D\u8981\u5E26\u52A8\u4F5C\u62EC\u53F7\u3001\u7F16\u53F7\u6216\u5F15\u53F7\uFF0C\u53EA\u8F93\u51FA\u7EAF\u804A\u5929\u6587\u672C\u3002`;
+      const response = await ai.models.generateContent({
+        model: "gemini-3.8-flash",
+        contents: promptStr
+      });
+      const rawText = response.text ? response.text.trim() : "";
+      const lines = rawText.split(/\n+/).map((line) => line.replace(/^\d+[\.、\)]\s*/, "").replace(/^["'「『]|["'」』]$/g, "").trim()).filter(Boolean).slice(0, 3);
+      return res.json({ success: lines.length > 0, messages: lines });
+    } catch (err) {
+      console.warn("Phone Check Discovery API notice:", err?.message || err);
+      return res.json({ success: false, error: err?.message || "\u8FDE\u63A5\u8D85\u65F6" });
     }
   });
   function cleanAndParseJson(rawText, contactName, persona) {
@@ -1082,8 +1158,20 @@ ${historyStr}
       userRemark,
       secretChats: Array.isArray(secretChats) ? secretChats : [],
       albumPhotos: Array.isArray(albumPhotos) ? albumPhotos : [],
-      memos: Array.isArray(memos) ? memos : [],
-      browserHistory: Array.isArray(browserHistory) ? browserHistory : [],
+      memos: Array.isArray(memos) ? memos.map((m) => {
+        if (typeof m === "string") return m.trim();
+        if (m && typeof m === "object") {
+          const t = typeof m.title === "string" ? m.title.trim() : "";
+          const c = typeof (m.content ?? m.text ?? m.body ?? m.desc) === "string" ? String(m.content ?? m.text ?? m.body ?? m.desc).trim() : "";
+          if (t && c) return `${t}
+${c}`;
+          return t || c || "";
+        }
+        return m != null ? String(m).trim() : "";
+      }).filter(Boolean) : [],
+      browserHistory: Array.isArray(browserHistory) ? browserHistory.map(
+        (q) => typeof q === "string" ? q.trim() : q && typeof q === "object" ? String(q.query ?? q.title ?? q.keyword ?? q.text ?? q.content ?? "").trim() : q != null ? String(q).trim() : ""
+      ).filter(Boolean) : [],
       phoneCallLogs: Array.isArray(phoneCallLogs) ? phoneCallLogs : [],
       shoppingItems: Array.isArray(shoppingItems) ? shoppingItems : [],
       walletRecords: Array.isArray(walletRecords) ? walletRecords : [],
@@ -1104,7 +1192,7 @@ ${historyStr}
   }
   app.post("/api/phone-check", async (req, res) => {
     try {
-      const { contactName, persona, chatHistory, worldBookPrompt, apiKey, apiBaseUrl, selectedModel, selectedApps } = req.body || {};
+      const { contactName, persona, chatHistory, defaultRemark, hasRealUserChat, worldBookPrompt, apiKey, apiBaseUrl, selectedModel, selectedApps } = req.body || {};
       const keyToUse = apiKey;
       if (!keyToUse) {
         return res.status(400).json({
@@ -1116,10 +1204,18 @@ ${historyStr}
       const isAppSelected = (appId) => !Array.isArray(selectedApps) || selectedApps.length === 0 || selectedApps.includes(appId);
       const appFocusNotice = Array.isArray(selectedApps) && selectedApps.length > 0 ? `\u8BF7\u91CD\u70B9\u9488\u5BF9\u4EE5\u4E0B\u4F60\u88AB\u52FE\u9009\u7684\u5E94\u7528\u7C7B\u76EE\u751F\u6210\u771F\u5B9E\u6570\u636E\uFF1A${selectedApps.join(", ")}\u3002\u672A\u52FE\u9009\u7684\u5E94\u7528\u8BF7\u76F4\u63A5\u8FD4\u56DE\u7A7A\u6570\u7EC4\u6216\u7A7A\u503C\u5373\u53EF\u3002` : "\u8BF7\u4E3A\u76EE\u6807\u8054\u7CFB\u4EBA\u7684\u5E38\u7528\u5E94\u7528\u751F\u6210\u771F\u5B9E\u8D34\u5408\u4EBA\u8BBE\u7684\u624B\u673A\u5E94\u7528\u6570\u636E\u3002";
       let jsonRequirements = [
-        `0. "userRemark": \u76EE\u6807\u8054\u7CFB\u4EBA\u7ED9\u3010\u7528\u6237/\u6211\u3011\u5728\u624B\u673A\u91CC\u8BBE\u7F6E\u7684\u4E13\u5C5E\u5907\u6CE8\u540D\u5B57\u7B26\u4E32\uFF08\u6839\u636E\u4EBA\u8BBE\u4E0E\u804A\u5929\u5173\u7CFB\u80CC\u666F\u52A8\u6001\u751F\u6210\uFF09`
+        `0. "userRemark": \u76EE\u6807\u8054\u7CFB\u4EBA\u7ED9\u3010\u7528\u6237/\u6211\u3011\u5728\u624B\u673A\u91CC\u8BBE\u7F6E\u7684\u4E13\u5C5E\u5907\u6CE8\u540D\u5B57\u7B26\u4E32${defaultRemark ? `\uFF08\u5F53\u524D\u9ED8\u8BA4\u5907\u6CE8\u4E3A\u201C${defaultRemark}\u201D\uFF0C\u5982\u5DF2\u6709\u660E\u786E\u5907\u6CE8\u8BF7\u4F18\u5148\u6CBF\u7528\uFF09` : "\uFF08\u6839\u636E\u4EBA\u8BBE\u4E0E\u804A\u5929\u5173\u7CFB\u80CC\u666F\u52A8\u6001\u751F\u6210\uFF09"}`
       ];
-      if (isAppSelected("chat")) jsonRequirements.push(`1. "secretChats": 5-8 \u4E2A\u65E5\u5E38\u804A\u5929\u8BB0\u5F55\u5BF9\u8C61 [{"name": "...", "lastMsg": "...", "time": "...", "messages": [{"sender": "them"|"me", "text": "..."}]}] (\u6CE8\u610F\uFF1A\u6BCF\u4E2A\u804A\u5929\u5BF9\u8C61\u5FC5\u987B\u5305\u542B3-6\u6761\u6709\u6765\u6709\u56DE\u7684\u65E5\u5E38\u5BF9\u8BDD\u8BB0\u5F55 messages)`);
-      if (isAppSelected("photos")) jsonRequirements.push(`2. "albumPhotos": 4-9 \u4E2A\u7167\u7247/\u89C6\u9891\u5BF9\u8C61 [{"title": "...", "tag": "\u7167\u7247"|"\u89C6\u9891", "desc": "\u5173\u4E8E\u8BE5\u7167\u7247/\u89C6\u9891\u7684\u63CF\u8FF0\u3002\u957F\u5EA6\u5FC5\u987B\u968F\u673A\uFF1A\u53EF\u957F\u53EF\u77ED\uFF0C\u957F\u7684\u9700\u8981\u975E\u5E38\u957F\u7684\u4E00\u5927\u6BB5\u8BE6\u7EC6\u53D9\u8FF0\uFF0C\u77ED\u7684\u5219\u662F\u4E2D\u7B49\u957F\u5EA6\u7684\u8BB0\u5F55"}]`);
+      if (isAppSelected("chat")) {
+        jsonRequirements.push(
+          hasRealUserChat ? `1. "secretChats": 6-8 \u4E2A\u8BE5\u89D2\u8272\u4E0E\u5176\u4ED6\u597D\u53CB/\u5BB6\u4EBA/\u540C\u4E8B/\u7FA4\u804A\u7684\u65E5\u5E38\u804A\u5929\u8BB0\u5F55\u5BF9\u8C61 [{"name": "...", "lastMsg": "...", "time": "...", "messages": [{"sender": "them"|"me", "text": "..."}]}]\uFF08\u6CE8\u610F\uFF1A\u6BCF\u4E2A\u804A\u5929\u5BF9\u8C61\u5FC5\u987B\u5305\u542B3-6\u6761\u6709\u6765\u6709\u56DE\u7684\u65E5\u5E38\u5BF9\u8BDD\u8BB0\u5F55 messages\uFF1B\u4E0E\u7528\u6237\u672C\u4EBA\u7684\u804A\u5929\u8BB0\u5F55\u5C06\u7531\u7CFB\u7EDF\u76F4\u63A5\u540C\u6B65\u7F6E\u9876\uFF0C\u65E0\u9700\u91CD\u590D\u751F\u6210\uFF0C\u5408\u5E76\u540E\u603B\u8BA17-9\u4E2A\u5BF9\u8BDD\u7A97\u53E3\uFF09` : `1. "secretChats": 7-9 \u4E2A\u65E5\u5E38\u804A\u5929\u8BB0\u5F55\u5BF9\u8C61 [{"name": "...", "isUserChat": false, "lastMsg": "...", "time": "...", "messages": [{"sender": "them"|"me", "text": "..."}]}]\uFF08\u3010\u5F3A\u8981\u6C42\u3011\uFF1A\u603B\u5171\u5FC5\u987B\u751F\u6210 7-9 \u4E2A\u5BF9\u8BDD\u7A97\u53E3\uFF0C\u5176\u4E2D\u7B2C 1 \u4E2A\u5FC5\u987B\u662F\u4E0E\u3010\u7528\u6237/\u6211\u3011\u7684\u5BF9\u8BDD\uFF0Cname \u4E0E userRemark \u4E00\u81F4\u4E14\u6807\u8BB0 "isUserChat": true\uFF0C\u5176\u4F59 6-8 \u4E2A\u4E3A\u5176\u4ED6\u65E5\u5E38\u597D\u53CB/\u5BB6\u4EBA/\u540C\u4E8B/\u7FA4\u804A\uFF1B\u6BCF\u4E2A\u804A\u5929\u5BF9\u8C61\u5FC5\u987B\u5305\u542B3-6\u6761\u6709\u6765\u6709\u56DE\u7684\u65E5\u5E38\u5BF9\u8BDD\u8BB0\u5F55 messages\uFF09`
+        );
+      }
+      if (isAppSelected("photos")) {
+        const nowD = /* @__PURE__ */ new Date();
+        const todayCn = `${nowD.getFullYear()}\u5E74${nowD.getMonth() + 1}\u6708${nowD.getDate()}\u65E5`;
+        jsonRequirements.push(`2. "albumPhotos": 6-9 \u4E2A\u7167\u7247/\u89C6\u9891\u5BF9\u8C61\uFF08\u81F3\u5C11\u5305\u542B3\u6761"\u7167\u7247"\u548C3\u6761"\u89C6\u9891"\uFF09[{"title": "...", "tag": "\u7167\u7247"|"\u89C6\u9891", "takenDate": "${todayCn}", "takenTime": "${todayCn} 19:35", "location": "\u5177\u4F53\u62CD\u6444\u5730\u70B9", "viewCount": 12, "duration": "0:18(\u4EC5\u89C6\u9891\u586B\u5199)", "desc": "\u5173\u4E8E\u8BE5\u7167\u7247/\u89C6\u9891\u7684\u63CF\u8FF0\u3002\u957F\u5EA6\u5FC5\u987B\u968F\u673A\uFF1A\u53EF\u957F\u53EF\u77ED\uFF0C\u957F\u7684\u9700\u8981\u975E\u5E38\u957F\u7684\u4E00\u5927\u6BB5\u8BE6\u7EC6\u53D9\u8FF0\uFF0C\u77ED\u7684\u5219\u662F\u4E2D\u7B49\u957F\u5EA6\u7684\u8BB0\u5F55"}]\uFF08\u65E5\u671F\u683C\u5F0F\u4E25\u683C\u4E3A xxxx\u5E74x\u6708x\u65E5\uFF1B\u3010\u4E0D\u9700\u8981\u4E00\u5929\u53EA\u653E\u4E00\u4E2A\u3011\uFF0C\u540C\u4E00\u5929\u53EF\u4EE5\u5305\u542B\u591A\u5F20\u7167\u7247\u6216\u591A\u4E2A\u89C6\u9891\uFF0C\u6BD4\u5982\u4ECA\u5929\u300C${todayCn}\u300D\u6216\u8FD1\u671F\u67D0\u4E00\u5929\u53EF\u4EE5\u8FDE\u7EED\u6709 2~5 \u6761\u8BB0\u5F55\uFF0C\u4E0E\u7528\u6237\u76F8\u5173\u7684\u7167\u7247\u7FFB\u770B\u6B21\u6570\u53EF\u9002\u5F53\u504F\u9AD8\uFF09`);
+      }
       if (isAppSelected("notes")) jsonRequirements.push(`3. "memos": 3-9 \u4E2A\u8BE6\u7EC6\u5907\u5FD8\u5F55\u5B57\u7B26\u4E32 (\u6BCF\u4E2A\u5907\u5FD8\u5F55\u5305\u542B\u591A\u53E5\u601D\u8003\u3001\u65E5\u5E38\u8BA1\u5212\u6216\u6E05\u5355)`);
       if (isAppSelected("safari")) jsonRequirements.push(`4. "browserHistory": 6-10 \u4E2A\u65E5\u5E38\u641C\u7D22/\u6D4F\u89C8\u5386\u53F2\u5B57\u7B26\u4E32`);
       if (isAppSelected("phone")) jsonRequirements.push(`5. "phoneCallLogs": 4-7 \u6761\u65E5\u5E38\u901A\u8BDD\u8BB0\u5F55 [{"type": "incoming"|"outgoing"|"missed", "name": "\u5907\u6CE8\u6216\u8054\u7CFB\u4EBA\u59D3\u540D(\u53EF\u4F7F\u7528\u7ED9\u7528\u6237\u7684\u4E13\u5C5E\u5907\u6CE8 userRemark)", "time": "\u4ECA\u5929 01:15", "duration": "14\u520622\u79D2", "desc": "\u65E5\u5E38\u901A\u8BDD\u5185\u5BB9\u7B80\u8FF0"}]`);
@@ -1176,8 +1272,8 @@ JSON\u7ED3\u6784\u8303\u4F8B\uFF1A
     }
   ],
   "albumPhotos": [
-    {"title": "\u5915\u9633\u98CE\u666F", "tag": "\u7167\u7247", "desc": "\u6F2B\u6B65\u516C\u56ED\u62CD\u6444\u7684\u5915\u9633"},
-    {"title": "\u5BA0\u7269\u89C6\u9891", "tag": "\u89C6\u9891", "desc": "\u732B\u54AA\u6253\u778C\u7761\u7684\u89C6\u9891"}
+    {"title": "\u5915\u9633\u98CE\u666F", "tag": "\u7167\u7247", "takenDate": "2026\u5E7412\u67082\u65E5", "takenTime": "2026\u5E7412\u67082\u65E5 17:42", "location": "\u6EE8\u6C5F\u516C\u56ED\u6728\u6808\u9053", "viewCount": 18, "desc": "\u6F2B\u6B65\u516C\u56ED\u62CD\u6444\u7684\u5915\u9633"},
+    {"title": "\u5BA0\u7269\u89C6\u9891", "tag": "\u89C6\u9891", "takenDate": "2026\u5E7412\u67081\u65E5", "takenTime": "2026\u5E7412\u67081\u65E5 21:15", "location": "\u5BB6\u91CC\u5BA2\u5385", "viewCount": 9, "duration": "0:24", "desc": "\u732B\u54AA\u6253\u778C\u7761\u7684\u89C6\u9891"}
   ],
   "memos": [
     "\u5DE5\u4F5C\u590D\u76D8\uFF1A1.\u6574\u7406\u5468\u62A5\uFF1B2.\u51C6\u5907\u660E\u5929\u7684\u4F1A\u8BAE\u6750\u6599..."
@@ -1765,6 +1861,203 @@ ${resolvedWbPrompt ? `${resolvedWbPrompt}
       return res.status(500).json({ success: false, error: err.message || "\u670D\u52A1\u5668\u5185\u90E8\u9519\u8BEF\uFF0C\u5408\u6210\u5931\u8D25\u3002" });
     }
   });
+  const callShiyeLlmText = async ({
+    keyToUse,
+    apiBaseUrl,
+    rawModel,
+    parsedTemp,
+    systemPrompt,
+    userPrompt
+  }) => {
+    const isOpenAiCompatible = !!apiBaseUrl || !rawModel.toLowerCase().startsWith("gemini");
+    if (isOpenAiCompatible && apiBaseUrl) {
+      let endpointUrl = apiBaseUrl.trim().replace(/\/+$/, "");
+      if (!endpointUrl.endsWith("/chat/completions")) {
+        if (endpointUrl.endsWith("/v1")) {
+          endpointUrl += "/chat/completions";
+        } else {
+          endpointUrl += "/v1/chat/completions";
+        }
+      }
+      const openAiResp = await fetch(endpointUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${keyToUse}`
+        },
+        body: JSON.stringify({
+          model: rawModel,
+          messages: [
+            { role: "system", content: systemPrompt },
+            { role: "user", content: userPrompt }
+          ],
+          temperature: parsedTemp
+        })
+      });
+      if (!openAiResp.ok) {
+        const errData = await openAiResp.json().catch(() => ({}));
+        const errMsg = errData?.error?.message || errData?.message || `API \u8BF7\u6C42\u5931\u8D25 (HTTP ${openAiResp.status})`;
+        return { error: errMsg, status: openAiResp.status };
+      }
+      const data = await openAiResp.json();
+      const reply = data.choices?.[0]?.message?.content || "";
+      if (!reply.trim()) {
+        return { error: "AI \u8FD4\u56DE\u5185\u5BB9\u4E3A\u7A7A\uFF0C\u8BF7\u91CD\u8BD5\u3002", status: 500 };
+      }
+      return { text: reply };
+    }
+    const ai = new import_genai.GoogleGenAI({
+      apiKey: keyToUse,
+      httpOptions: {
+        headers: {
+          "User-Agent": "aistudio-build"
+        }
+      }
+    });
+    const modelCandidates = rawModel.toLowerCase().startsWith("gemini") ? Array.from(/* @__PURE__ */ new Set([rawModel, ...DEFAULT_GEMINI_MODELS])) : DEFAULT_GEMINI_MODELS;
+    let generatedText = "";
+    let lastErr = null;
+    for (const mName of modelCandidates) {
+      try {
+        const response = await ai.models.generateContent({
+          model: mName,
+          contents: userPrompt,
+          config: {
+            systemInstruction: systemPrompt,
+            temperature: parsedTemp
+          }
+        });
+        if (response.text) {
+          generatedText = response.text;
+          break;
+        }
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    if (!generatedText.trim()) {
+      return {
+        error: lastErr?.message || "AI \u7AE0\u8282\u751F\u6210\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5 API \u8BBE\u7F6E\u3002",
+        status: 500
+      };
+    }
+    return { text: generatedText };
+  };
+  const generateShiyeFanficChapterProse = async ({
+    title,
+    fanficType,
+    status,
+    summary,
+    role1Name,
+    role1Setting,
+    role2Name,
+    role2Setting,
+    backgroundSetting,
+    chapterIndex,
+    customChapterTitle,
+    chapterPrompt,
+    previousChapterExcerpt,
+    resolvedWbPrompt,
+    keyToUse,
+    apiBaseUrl,
+    rawModel,
+    parsedTemp
+  }) => {
+    const isShort = fanficType === "\u77ED\u7BC7" || status === "\u77ED\u7BC7";
+    const chapNum = Number(chapterIndex) || 1;
+    const defaultTitle = isShort ? chapNum === 1 ? title || "\u77ED\u7BC7\u6B63\u6587" : `\u756A\u5916\xB7\u7B2C${chapNum - 1}\u7BC7` : `\u7B2C ${chapNum} \u7AE0`;
+    const minTarget = isShort ? 780 : 1750;
+    const idealTarget = isShort ? 900 : 2e3;
+    const systemPrompt = (isShort ? `\u4F60\u662F\u4E00\u4F4D\u64C5\u957F\u7EC6\u817B\u540C\u4EBA\u6587\u5199\u4F5C\u7684\u4F5C\u5BB6\u3002\u5F53\u524D\u4F5C\u54C1\u4E3A\u3010\u540C\u4EBA\u77ED\u7BC7\u3011\uFF0C\u8BF7\u521B\u4F5C\u4E00\u6BB5\u9AD8\u8D28\u91CF\u3001\u8D77\u627F\u8F6C\u5408\u5B8C\u6574\u7684\u7BC7\u7AE0\uFF08\u5982\u4E3A\u7B2C 2 \u7BC7\u53CA\u4EE5\u4E0A\uFF0C\u5219\u4E3A\u7EED\u7BC7\u6216\u756A\u5916\u7BC7\uFF09\u3002
+\u8F93\u51FA\u683C\u5F0F\u8981\u6C42\uFF1A
+1. \u7B2C\u4E00\u884C\u8BF7\u8F93\u51FA\u7BC7\u7AE0\u6807\u9898\uFF0C\u683C\u5F0F\u5982\uFF1A${customChapterTitle || defaultTitle}\uFF08\u5982\u679C\u662F\u77ED\u7BC7\uFF0C\u7EDD\u5BF9\u4E0D\u8981\u5305\u542B\u201C\u7B2CX\u7AE0\u201D\u5B57\u6837\uFF09\u3002
+2. \u4ECE\u7B2C\u4E8C\u884C\u5F00\u59CB\u76F4\u63A5\u8F93\u51FA\u5C0F\u8BF4\u6B63\u6587\uFF0C\u60C5\u8282\u6709\u5934\u6709\u5C3E\uFF0C\u611F\u60C5\u9971\u6EE1\u3002
+3. \u3010\u7BC7\u5E45\u4E0E\u5B57\u6570\u94C1\u5F8B\u3011\u6B63\u6587\u5FC5\u987B\u4E25\u683C\u63A7\u5236\u5728 800~1000 \u5B57\u4E4B\u95F4\uFF08\u7981\u6B62\u4F4E\u4E8E 800 \u5B57\uFF0C\u5EFA\u8BAE\u5206 6~9 \u4E2A\u81EA\u7136\u6BB5\u63CF\u5199\u5177\u4F53\u7684\u573A\u666F\u52A8\u4F5C\u3001\u4EBA\u7269\u5BF9\u8BDD\u4E0E\u60C5\u7EEA\u7EC6\u8282\uFF0C\u4E0D\u8981\u4E00\u7B14\u5E26\u8FC7\uFF09\u3002` : `\u4F60\u662F\u4E00\u4F4D\u64C5\u957F\u7EC6\u817B\u6587\u5B66\u521B\u4F5C\u7684\u8D44\u6DF1\u540C\u4EBA\u5C0F\u8BF4\u4F5C\u5BB6\u3002\u8BF7\u4E25\u683C\u6839\u636E\u7528\u6237\u63D0\u4F9B\u7684\u3010\u540C\u4EBA\u6587\u4F5C\u54C1\u8BBE\u5B9A\u3011\uFF08\u5305\u542B\u4F5C\u54C1\u540D\u3001\u4F5C\u54C1\u7B80\u4ECB\u3001\u4E24\u4F4D\u4E3B\u89D2\u5404\u81EA\u7684\u4EBA\u8BBE\u3001\u4E16\u754C\u89C2\u4E0E\u80CC\u666F\u8BBE\u5B9A\uFF09\uFF0C\u521B\u4F5C\u7B2C ${chapNum} \u7AE0\u7684\u540C\u4EBA\u5C0F\u8BF4\u6B63\u6587\u3002
+\u8F93\u51FA\u683C\u5F0F\u8981\u6C42\uFF1A
+1. \u7B2C\u4E00\u884C\u8BF7\u8F93\u51FA\u7AE0\u8282\u6807\u9898\uFF0C\u683C\u5F0F\u5982\uFF1A\u7B2C ${chapNum} \u7AE0 \u6807\u9898\u540D\u79F0\uFF08\u5982\u679C\u7528\u6237\u5DF2\u6307\u5B9A\u6807\u9898\u5219\u76F4\u63A5\u4F7F\u7528\u8BE5\u6807\u9898\uFF09\u3002
+2. \u4ECE\u7B2C\u4E8C\u884C\u5F00\u59CB\u76F4\u63A5\u8F93\u51FA\u5C0F\u8BF4\u6B63\u6587\u5185\u5BB9\uFF0C\u4E0D\u8981\u8F93\u51FA\u4EFB\u4F55\u591A\u4F59\u7684\u89E3\u91CA\u3001\u524D\u8A00\u3001\u603B\u7ED3\u3001\u5B57\u6570\u7EDF\u8BA1\u6216\u8BBE\u5B9A\u590D\u8FF0\u3002
+3. \u6587\u7B14\u7EC6\u817B\u81EA\u7136\uFF0C\u4EBA\u7269\u6027\u683C\u3001\u5BF9\u8BDD\u8BED\u6C14\u4E0E\u4E92\u52A8\u7EC6\u8282\u5FC5\u987B\u9AD8\u5EA6\u8D34\u5408\u4E24\u4F4D\u4E3B\u89D2\u7684\u8BBE\u5B9A\u4E0E\u80CC\u666F\u8BBE\u5B9A\u3002
+4. \u3010\u7BC7\u5E45\u4E0E\u5B57\u6570\u94C1\u5F8B\u3011\u5355\u7AE0\u6B63\u6587\u5FC5\u987B\u8FBE\u5230 2000 \u5B57\u4E0A\u4E0B\uFF08\u76EE\u6807\u533A\u95F4 1800~2200 \u5B57\uFF0C\u7981\u6B62\u4F4E\u4E8E 1750 \u5B57\uFF09\u3002\u8BF7\u5145\u5206\u5C55\u5F00 10~16 \u4E2A\u81EA\u7136\u6BB5\uFF0C\u7EC6\u5199\u73AF\u5883\u6C1B\u56F4\u3001\u4EBA\u7269\u5FAE\u8868\u60C5\u3001\u52A8\u4F5C\u7EC6\u8282\u3001\u5FC3\u7406\u6D41\u52A8\u4E0E\u591A\u8F6E\u81EA\u7136\u5BF9\u8BDD\uFF0C\u5207\u5FCC\u63D0\u7EB2\u5F0F\u6982\u62EC\u7565\u5199\u3002`) + (resolvedWbPrompt ? `
+
+${resolvedWbPrompt}` : "");
+    const userPrompt = `\u3010\u4F5C\u54C1\u540D\u79F0\u3011\uFF1A${title || "\u672A\u547D\u540D\u540C\u4EBA"}
+\u3010\u7BC7\u5E45\u4E0E\u72B6\u6001\u3011\uFF1A${fanficType || "\u5C0F\u8BF4"}\uFF08${status || "\u8FDE\u8F7D\u4E2D"}\uFF09
+\u3010\u4E3B\u89D2CP\u3011\uFF1A${role1Name || "\u4E3B\u89D21"} \xD7 ${role2Name || "\u4E3B\u89D22"}
+\u3010\u4F5C\u54C1\u7B80\u4ECB\u3011\uFF1A${summary || "\u6682\u65E0\u7B80\u4ECB"}
+\u3010${role1Name || "\u4E3B\u89D21"} \u89D2\u8272\u8BBE\u5B9A\u3011\uFF1A
+${role1Setting || "\u9ED8\u8BA4\u8BBE\u5B9A"}
+\u3010${role2Name || "\u4E3B\u89D22"} \u89D2\u8272\u8BBE\u5B9A\u3011\uFF1A
+${role2Setting || "\u9ED8\u8BA4\u8BBE\u5B9A"}
+\u3010\u4E16\u754C\u89C2\u4E0E\u80CC\u666F\u8BBE\u5B9A\u3011\uFF1A
+${backgroundSetting || "\u65E5\u5E38\u884D\u751F\u80CC\u666F"}
+${previousChapterExcerpt ? `\u3010\u4E0A\u4E00\u7AE0\u7ED3\u5C3E\u53C2\u8003\uFF08\u8BF7\u81EA\u7136\u627F\u63A5\u5267\u60C5\uFF09\u3011\uFF1A
+${previousChapterExcerpt}
+` : ""}
+${customChapterTitle ? `\u3010\u6307\u5B9A\u672C\u7AE0\u6807\u9898\u3011\uFF1A${customChapterTitle}
+` : ""}
+${chapterPrompt ? `\u3010\u672C\u7AE0\u5267\u60C5\u8D70\u5411/\u8865\u5145\u8981\u6C42\u3011\uFF1A${chapterPrompt}
+` : ""}
+\u8BF7\u5F00\u59CB\u521B\u4F5C${isShort ? chapNum === 1 ? "\u5B8C\u6574\u540C\u4EBA\u77ED\u7BC7\u6B63\u6587\uFF08800~1000\u5B57\uFF09" : "\u540C\u4EBA\u77ED\u7BC7\u756A\u5916/\u7EED\u7BC7\uFF08800~1000\u5B57\uFF09" : `\u7B2C ${chapNum} \u7AE0\u6B63\u6587\uFF082000\u5B57\u4E0A\u4E0B\uFF09`}\uFF1A`;
+    const firstPass = await callShiyeLlmText({
+      keyToUse,
+      apiBaseUrl,
+      rawModel,
+      parsedTemp,
+      systemPrompt,
+      userPrompt
+    });
+    if (firstPass.error || !firstPass.text) {
+      return { error: firstPass.error || "AI \u8FD4\u56DE\u5185\u5BB9\u4E3A\u7A7A\uFF0C\u8BF7\u91CD\u8BD5\u3002", status: firstPass.status || 500 };
+    }
+    const parseTitleAndBody = (rawText) => {
+      const cleaned = rawText.trim();
+      const lines = cleaned.split(/\r?\n/);
+      let finalChapTitle = customChapterTitle?.trim() || defaultTitle;
+      let finalBody = cleaned;
+      if (lines.length >= 2) {
+        const firstLine = lines[0].replace(/^[#*【\s]+|[#*】\s]+$/g, "").trim();
+        if (firstLine.length > 0 && firstLine.length <= 40 && (firstLine.startsWith("\u7B2C") || firstLine.includes("\u7AE0") || firstLine.includes("\u756A\u5916") || firstLine.includes("\u7BC7") || customChapterTitle || isShort)) {
+          finalChapTitle = customChapterTitle?.trim() || firstLine;
+          finalBody = lines.slice(1).join("\n").trim();
+        }
+      }
+      return { chapterTitle: finalChapTitle, chapterContent: finalBody };
+    };
+    const parsed = parseTitleAndBody(firstPass.text);
+    let chapterTitle = parsed.chapterTitle;
+    let body = parsed.chapterContent;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const effectiveLen = body.replace(/\s+/g, "").length;
+      if (effectiveLen >= minTarget) break;
+      const remaining = Math.max(250, idealTarget - effectiveLen);
+      const continueSystem = `\u4F60\u662F\u4E00\u4F4D\u64C5\u957F\u7EC6\u817B\u6587\u5B66\u521B\u4F5C\u7684\u540C\u4EBA\u5C0F\u8BF4\u4F5C\u5BB6\u3002\u4F60\u6B63\u5728\u7EED\u5199\u540C\u4E00\u7BC7\u4F5C\u54C1\u7684\u6B63\u6587\uFF0C\u5FC5\u987B\u7D27\u63A5\u524D\u6587\u6587\u98CE\u3001\u4EBA\u8BBE\u4E0E\u5267\u60C5\u81EA\u7136\u5F80\u4E0B\u5199\u3002
+\u4E25\u683C\u8981\u6C42\uFF1A
+1. \u7EDD\u5BF9\u4E0D\u8981\u91CD\u590D\u524D\u6587\u5DF2\u5199\u8FC7\u7684\u53E5\u5B50\uFF0C\u4E0D\u8981\u91CD\u65B0\u8F93\u51FA\u6807\u9898\uFF0C\u4E0D\u8981\u8F93\u51FA\u201C\u7EED\u5199\u5982\u4E0B\u201D\u6216\u4EFB\u4F55\u5B57\u6570\u63D0\u793A/\u89E3\u91CA\u6587\u5B57\uFF1B
+2. \u76F4\u63A5\u8F93\u51FA\u7D27\u63A5\u524D\u6587\u672B\u5C3E\u7684\u7EAF\u6B63\u6587\u6BB5\u843D\uFF0C\u8865\u5145\u7EA6 ${remaining} \u5B57\u7684\u7EC6\u8282\u63CF\u5199\u3001\u4EBA\u7269\u5BF9\u8BDD\u4E0E\u60C5\u8282\u63A8\u8FDB${isShort ? "\u5E76\u7ED9\u51FA\u5B8C\u6574\u81EA\u7136\u7684\u6536\u5C3E" : "\u76F4\u5230\u672C\u7AE0\u60C5\u7EEA\u4E0E\u60C5\u8282\u5145\u5206\u5C55\u5F00"}\u3002`;
+      const continueUser = `\u3010\u4F5C\u54C1\u540D\u79F0\u3011\uFF1A${title || "\u672A\u547D\u540D\u540C\u4EBA"}\uFF08${role1Name || "\u4E3B\u89D21"} \xD7 ${role2Name || "\u4E3B\u89D22"}\uFF09
+\u3010\u5F53\u524D\u76EE\u6807\u3011\uFF1A${isShort ? "\u540C\u4EBA\u77ED\u7BC7\u603B\u5B57\u6570 800~1000 \u5B57" : "\u5355\u7AE0\u603B\u5B57\u6570 2000 \u5B57\u4E0A\u4E0B"}\uFF0C\u76EE\u524D\u4EC5\u5199\u5230\u7EA6 ${effectiveLen} \u5B57\uFF0C\u8BF7\u7EE7\u7EED\u5F80\u4E0B\u7EED\u5199\u7EA6 ${remaining} \u5B57\uFF1A
+
+\u3010\u524D\u6587\u672B\u5C3E\u5185\u5BB9\u3011\uFF1A
+${body.slice(-900)}
+
+\u8BF7\u76F4\u63A5\u7D27\u63A5\u6700\u540E\u4E00\u53E5\u7EE7\u7EED\u8F93\u51FA\u6B63\u6587\uFF1A`;
+      const contPass = await callShiyeLlmText({
+        keyToUse,
+        apiBaseUrl,
+        rawModel,
+        parsedTemp,
+        systemPrompt: continueSystem,
+        userPrompt: continueUser
+      });
+      if (contPass.error || !contPass.text) break;
+      const addition = contPass.text.replace(/^(续写如下|接上文|【正文】)[：:\s]*/i, "").trim();
+      if (!addition) break;
+      body = `${body}
+
+${addition}`;
+    }
+    return { chapterTitle, chapterContent: body };
+  };
   app.post("/api/shiye-generate-chapter", async (req, res) => {
     try {
       const {
@@ -1796,141 +2089,44 @@ ${resolvedWbPrompt ? `${resolvedWbPrompt}
       }
       const parsedTemp = temperature !== void 0 && !isNaN(Number(temperature)) ? Math.min(2, Math.max(0, Number(temperature))) : 0.85;
       const rawModel = normalizeGeminiModel(selectedModel);
-      const isShort = fanficType === "\u77ED\u7BC7" || status === "\u77ED\u7BC7";
-      const chapNum = Number(chapterIndex) || 1;
-      const defaultTitle = isShort ? chapNum === 1 ? title || "\u77ED\u7BC7\u6B63\u6587" : `\u756A\u5916\xB7\u7B2C${chapNum - 1}\u7BC7` : `\u7B2C ${chapNum} \u7AE0`;
-      const resolvedWbPrompt = worldBookPrompt || getServerWorldBookPrompt(`${title || ""}
+      const resolvedWbPrompt = worldBookPrompt || getServerWorldBookPrompt(
+        `${title || ""}
 ${summary || ""}
 ${role1Name || ""}
 ${role2Name || ""}
 ${backgroundSetting || ""}
-${chapterPrompt || ""}`);
-      const systemPrompt = (isShort ? `\u4F60\u662F\u4E00\u4F4D\u64C5\u957F\u7EC6\u817B\u540C\u4EBA\u6587\u5199\u4F5C\u7684\u4F5C\u5BB6\u3002\u5F53\u524D\u4F5C\u54C1\u4E3A\u3010\u540C\u4EBA\u77ED\u7BC7\u3011\uFF0C\u8BF7\u521B\u4F5C\u4E00\u6BB5\u9AD8\u8D28\u91CF\u5B8C\u6574\u7684\u7BC7\u7AE0\uFF08\u5982\u4E3A\u7B2C 2 \u7BC7\u53CA\u4EE5\u4E0A\uFF0C\u5219\u4E3A\u7EED\u7BC7\u6216\u756A\u5916\u7BC7\uFF09\u3002
-\u8F93\u51FA\u683C\u5F0F\u8981\u6C42\uFF1A
-1. \u7B2C\u4E00\u884C\u8BF7\u8F93\u51FA\u7BC7\u7AE0\u6807\u9898\uFF0C\u683C\u5F0F\u5982\uFF1A${customChapterTitle || defaultTitle}\uFF08\u5982\u679C\u662F\u77ED\u7BC7\uFF0C\u7EDD\u5BF9\u4E0D\u8981\u5305\u542B\u201C\u7B2CX\u7AE0\u201D\u5B57\u6837\uFF09\u3002
-2. \u4ECE\u7B2C\u4E8C\u884C\u5F00\u59CB\u76F4\u63A5\u8F93\u51FA\u5C0F\u8BF4\u6B63\u6587\uFF0C\u60C5\u8282\u6709\u5934\u6709\u5C3E\uFF0C\u611F\u60C5\u9971\u6EE1\uFF0C\u5B57\u6570\u5728 1200~2000 \u5B57\u5DE6\u53F3\u3002` : `\u4F60\u662F\u4E00\u4F4D\u64C5\u957F\u7EC6\u817B\u6587\u5B66\u521B\u4F5C\u7684\u8D44\u6DF1\u540C\u4EBA\u5C0F\u8BF4\u4F5C\u5BB6\u3002\u8BF7\u4E25\u683C\u6839\u636E\u7528\u6237\u63D0\u4F9B\u7684\u3010\u540C\u4EBA\u6587\u4F5C\u54C1\u8BBE\u5B9A\u3011\uFF08\u5305\u542B\u4F5C\u54C1\u540D\u3001\u4F5C\u54C1\u7B80\u4ECB\u3001\u4E24\u4F4D\u4E3B\u89D2\u5404\u81EA\u7684\u4EBA\u8BBE\u3001\u4E16\u754C\u89C2\u4E0E\u80CC\u666F\u8BBE\u5B9A\uFF09\uFF0C\u521B\u4F5C\u7B2C ${chapNum} \u7AE0\u7684\u540C\u4EBA\u5C0F\u8BF4\u6B63\u6587\u3002
-\u8F93\u51FA\u683C\u5F0F\u8981\u6C42\uFF1A
-1. \u7B2C\u4E00\u884C\u8BF7\u8F93\u51FA\u7AE0\u8282\u6807\u9898\uFF0C\u683C\u5F0F\u5982\uFF1A\u7B2C ${chapNum} \u7AE0 \u6807\u9898\u540D\u79F0\uFF08\u5982\u679C\u7528\u6237\u5DF2\u6307\u5B9A\u6807\u9898\u5219\u76F4\u63A5\u4F7F\u7528\u8BE5\u6807\u9898\uFF09\u3002
-2. \u4ECE\u7B2C\u4E8C\u884C\u5F00\u59CB\u76F4\u63A5\u8F93\u51FA\u5C0F\u8BF4\u6B63\u6587\u5185\u5BB9\uFF0C\u4E0D\u8981\u8F93\u51FA\u4EFB\u4F55\u591A\u4F59\u7684\u89E3\u91CA\u3001\u524D\u8A00\u3001\u603B\u7ED3\u6216\u8BBE\u5B9A\u590D\u8FF0\u3002
-3. \u6587\u7B14\u7EC6\u817B\u81EA\u7136\uFF0C\u4EBA\u7269\u6027\u683C\u3001\u5BF9\u8BDD\u8BED\u6C14\u4E0E\u4E92\u52A8\u7EC6\u8282\u5FC5\u987B\u9AD8\u5EA6\u8D34\u5408\u4E24\u4F4D\u4E3B\u89D2\u7684\u8BBE\u5B9A\u4E0E\u80CC\u666F\u8BBE\u5B9A\uFF0C\u5B57\u6570\u5EFA\u8BAE\u5728 1000~2000 \u5B57\u5DE6\u53F3\u3002`) + (resolvedWbPrompt ? `
-
-${resolvedWbPrompt}` : "");
-      const userPrompt = `\u3010\u4F5C\u54C1\u540D\u79F0\u3011\uFF1A${title || "\u672A\u547D\u540D\u540C\u4EBA"}
-\u3010\u7BC7\u5E45\u4E0E\u72B6\u6001\u3011\uFF1A${fanficType || "\u5C0F\u8BF4"}\uFF08${status || "\u8FDE\u8F7D\u4E2D"}\uFF09
-\u3010\u4E3B\u89D2CP\u3011\uFF1A${role1Name || "\u4E3B\u89D21"} \xD7 ${role2Name || "\u4E3B\u89D22"}
-\u3010\u4F5C\u54C1\u7B80\u4ECB\u3011\uFF1A${summary || "\u6682\u65E0\u7B80\u4ECB"}
-\u3010${role1Name || "\u4E3B\u89D21"} \u89D2\u8272\u8BBE\u5B9A\u3011\uFF1A
-${role1Setting || "\u9ED8\u8BA4\u8BBE\u5B9A"}
-\u3010${role2Name || "\u4E3B\u89D22"} \u89D2\u8272\u8BBE\u5B9A\u3011\uFF1A
-${role2Setting || "\u9ED8\u8BA4\u8BBE\u5B9A"}
-\u3010\u4E16\u754C\u89C2\u4E0E\u80CC\u666F\u8BBE\u5B9A\u3011\uFF1A
-${backgroundSetting || "\u65E5\u5E38\u884D\u751F\u80CC\u666F"}
-${previousChapterExcerpt ? `\u3010\u4E0A\u4E00\u7AE0\u7ED3\u5C3E\u53C2\u8003\uFF08\u8BF7\u81EA\u7136\u627F\u63A5\u5267\u60C5\uFF09\u3011\uFF1A
-${previousChapterExcerpt}
-` : ""}
-${customChapterTitle ? `\u3010\u6307\u5B9A\u672C\u7AE0\u6807\u9898\u3011\uFF1A${customChapterTitle}
-` : ""}
-${chapterPrompt ? `\u3010\u672C\u7AE0\u5267\u60C5\u8D70\u5411/\u8865\u5145\u8981\u6C42\u3011\uFF1A${chapterPrompt}
-` : ""}
-\u8BF7\u5F00\u59CB\u521B\u4F5C${isShort ? chapNum === 1 ? "\u5B8C\u6574\u540C\u4EBA\u77ED\u7BC7\u6B63\u6587" : "\u540C\u4EBA\u77ED\u7BC7\u756A\u5916/\u7EED\u7BC7" : `\u7B2C ${chapNum} \u7AE0`}\uFF1A`;
-      const parseTitleAndBody = (rawText) => {
-        const cleaned = rawText.trim();
-        const lines = cleaned.split(/\r?\n/);
-        let finalChapTitle = customChapterTitle?.trim() || defaultTitle;
-        let finalBody = cleaned;
-        if (lines.length >= 2) {
-          const firstLine = lines[0].replace(/^[#*【\s]+|[#*】\s]+$/g, "").trim();
-          if (firstLine.length > 0 && firstLine.length <= 40 && (firstLine.startsWith("\u7B2C") || firstLine.includes("\u7AE0") || firstLine.includes("\u756A\u5916") || firstLine.includes("\u7BC7") || customChapterTitle || isShort)) {
-            finalChapTitle = customChapterTitle?.trim() || firstLine;
-            finalBody = lines.slice(1).join("\n").trim();
-          }
-        }
-        return { chapterTitle: finalChapTitle, chapterContent: finalBody };
-      };
-      const isOpenAiCompatible = !!apiBaseUrl || !rawModel.toLowerCase().startsWith("gemini");
-      if (isOpenAiCompatible && apiBaseUrl) {
-        let endpointUrl = apiBaseUrl.trim().replace(/\/+$/, "");
-        if (!endpointUrl.endsWith("/chat/completions")) {
-          if (endpointUrl.endsWith("/v1")) {
-            endpointUrl += "/chat/completions";
-          } else {
-            endpointUrl += "/v1/chat/completions";
-          }
-        }
-        const openAiResp = await fetch(endpointUrl, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${keyToUse}`
-          },
-          body: JSON.stringify({
-            model: rawModel,
-            messages: [
-              { role: "system", content: systemPrompt },
-              { role: "user", content: userPrompt }
-            ],
-            temperature: parsedTemp
-          })
-        });
-        if (!openAiResp.ok) {
-          const errData = await openAiResp.json().catch(() => ({}));
-          const errMsg = errData?.error?.message || errData?.message || `API \u8BF7\u6C42\u5931\u8D25 (HTTP ${openAiResp.status})`;
-          return res.status(openAiResp.status).json({
-            success: false,
-            error: errMsg
-          });
-        }
-        const data = await openAiResp.json();
-        const reply = data.choices?.[0]?.message?.content || "";
-        if (!reply.trim()) {
-          return res.status(500).json({ success: false, error: "AI \u8FD4\u56DE\u5185\u5BB9\u4E3A\u7A7A\uFF0C\u8BF7\u91CD\u8BD5\u3002" });
-        }
-        const { chapterTitle: chapterTitle2, chapterContent: chapterContent2 } = parseTitleAndBody(reply);
-        return res.json({
-          success: true,
-          chapterTitle: chapterTitle2,
-          chapterContent: chapterContent2
-        });
-      }
-      const ai = new import_genai.GoogleGenAI({
-        apiKey: keyToUse,
-        httpOptions: {
-          headers: {
-            "User-Agent": "aistudio-build"
-          }
-        }
+${chapterPrompt || ""}`
+      );
+      const result = await generateShiyeFanficChapterProse({
+        title,
+        fanficType,
+        status,
+        summary,
+        role1Name,
+        role1Setting,
+        role2Name,
+        role2Setting,
+        backgroundSetting,
+        chapterIndex,
+        customChapterTitle,
+        chapterPrompt,
+        previousChapterExcerpt,
+        resolvedWbPrompt,
+        keyToUse,
+        apiBaseUrl,
+        rawModel,
+        parsedTemp
       });
-      const modelCandidates = rawModel.toLowerCase().startsWith("gemini") ? Array.from(/* @__PURE__ */ new Set([rawModel, ...DEFAULT_GEMINI_MODELS])) : DEFAULT_GEMINI_MODELS;
-      let generatedText = "";
-      let lastErr = null;
-      for (const mName of modelCandidates) {
-        try {
-          const response = await ai.models.generateContent({
-            model: mName,
-            contents: userPrompt,
-            config: {
-              systemInstruction: systemPrompt
-            }
-          });
-          if (response.text) {
-            generatedText = response.text;
-            break;
-          }
-        } catch (err) {
-          lastErr = err;
-        }
-      }
-      if (!generatedText.trim()) {
-        return res.status(500).json({
+      if (result.error || !result.chapterContent) {
+        return res.status(result.status || 500).json({
           success: false,
-          error: lastErr?.message || "AI \u7AE0\u8282\u751F\u6210\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5 API \u8BBE\u7F6E\u3002"
+          error: result.error || "AI \u7AE0\u8282\u751F\u6210\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5 API \u8BBE\u7F6E\u3002"
         });
       }
-      const { chapterTitle, chapterContent } = parseTitleAndBody(generatedText);
       return res.json({
         success: true,
-        chapterTitle,
-        chapterContent
+        chapterTitle: result.chapterTitle,
+        chapterContent: result.chapterContent
       });
     } catch (err) {
       console.error("Shiye generate chapter error:", err);
@@ -1953,27 +2149,40 @@ ${chapterPrompt ? `\u3010\u672C\u7AE0\u5267\u60C5\u8D70\u5411/\u8865\u5145\u8981
       const parsedTemp = temperature !== void 0 && !isNaN(Number(temperature)) ? Math.min(2, Math.max(0, Number(temperature))) : 0.85;
       const rawModel = normalizeGeminiModel(selectedModel);
       const resolvedWbPrompt = worldBookPrompt || getServerWorldBookPrompt("");
-      const systemPrompt = `\u4F60\u662F\u4E00\u4F4D\u521B\u610F\u65E0\u9650\u7684\u540C\u4EBA\u5C0F\u8BF4\u521B\u4F5C\u8005\u3002\u8BF7\u53D1\u6325\u5929\u9A6C\u884C\u7A7A\u7684\u60F3\u8C61\u529B\uFF0C\u968F\u673A\u751F\u6210 3 \u7BC7\u98CE\u683C\u8FE5\u5F02\u3001\u8BBE\u5B9A\u7CBE\u5F69\u7684\u540C\u4EBA\u6587\u4F5C\u54C1\u3002
-\u8981\u6C42\u8F93\u51FA\u683C\u5F0F\uFF1A\u5FC5\u987B\u4E14\u4EC5\u8F93\u51FA\u4E00\u4E2A\u5408\u6CD5\u7684 JSON \u6570\u7EC4\uFF08JSON Array\uFF09\uFF0C\u4E0D\u80FD\u5305\u542B\u4EFB\u4F55 markdown \u4EE3\u7801\u5757\u5305\u56F4\u7B26\uFF08\u5982\u4E0D\u8981\u5305\u542B \`\`\`json \u5F00\u5934\u6216\u7ED3\u5C3E\uFF09\u3002
+      const outlineSystemPrompt = `\u4F60\u662F\u4E00\u4F4D\u521B\u610F\u65E0\u9650\u7684\u540C\u4EBA\u5C0F\u8BF4\u4F01\u5212\u7F16\u8F91\u3002\u8BF7\u53D1\u6325\u5929\u9A6C\u884C\u7A7A\u7684\u60F3\u8C61\u529B\uFF0C\u6784\u601D 3 \u7BC7\u98CE\u683C\u8FE5\u5F02\u3001\u8BBE\u5B9A\u7CBE\u5F69\u7684\u540C\u4EBA\u6587\u4F5C\u54C1\u4F01\u5212\uFF08\u4E0D\u9700\u8981\u5199\u6B63\u6587\uFF0C\u53EA\u9700\u8981\u8BBE\u5B9A\u548C\u7B2C\u4E00\u7AE0/\u77ED\u7BC7\u6807\u9898\uFF09\u3002
+\u8981\u6C42\u8F93\u51FA\u683C\u5F0F\uFF1A\u5FC5\u987B\u4E14\u4EC5\u8F93\u51FA\u4E00\u4E2A\u5408\u6CD5\u7684 JSON \u6570\u7EC4\uFF08JSON Array\uFF09\uFF0C\u4E0D\u80FD\u5305\u542B\u4EFB\u4F55 markdown \u4EE3\u7801\u5757\u5305\u56F4\u7B26\uFF08\u4E0D\u8981\u5305\u542B \`\`\`json \u5F00\u5934\u6216\u7ED3\u5C3E\uFF09\u3002
 \u6BCF\u4E2A\u6570\u7EC4\u5143\u7D20\u5305\u542B\u4EE5\u4E0B\u5B57\u6BB5\uFF1A
 1. "title": \u5438\u5F15\u4EBA\u7684\u4F5C\u54C1\u6807\u9898
 2. "authorName": \u968F\u673A\u751F\u6210\u7684\u7279\u8272\u7B14\u540D\uFF08\u4F8B\u5982\uFF1A\u6C5F\u6C34\u5BD2\u3001\u6298\u7AF9\u3001\u5357\u98CE\u77E5\u6211\u610F\u3001\u767D\u9732\u4E3A\u971C\u3001\u9E64\u821F\u3001\u9752\u706F\u5BA2\u3001\u5FAE\u96E8\u71D5\u3001\u6A58\u5B50\u6D77\u3001\u4E34\u6E0A\u3001\u665A\u821F\u5F52\u3001\u534A\u5377\u6E05\u98CE\u3001\u5C81\u5C81\u5B89\u7B49\uFF0C\u7981\u6B62\u4F7F\u7528\u56FA\u5B9A\u7684\u201CAI\u7075\u611F\u521B\u4F5C\u8005\u201D\uFF09
 3. "characters": "\u4E3B\u89D2A \xD7 \u4E3B\u89D2B"
 4. "role1Name": "\u4E3B\u89D2A\u540D\u5B57"
-5. "role1Setting": "\u89D2\u82721\u5177\u4F53\u4EBA\u8BBE\u4E0E\u6027\u683C\u7279\u8272"
+5. "role1Setting": "\u89D2\u82721\u5177\u4F53\u4EBA\u8BBE\u4E0E\u6027\u683C\u7279\u8272\uFF0830-60\u5B57\uFF09"
 6. "role2Name": "\u4E3B\u89D2B\u540D\u5B57"
-7. "role2Setting": "\u89D2\u82722\u5177\u4F53\u4EBA\u8BBE\u4E0E\u6027\u683C\u7279\u8272"
-8. "pairMode": "char_char" \u6216 "user_char"
-9. "fanficType": \u968F\u673A\u4ECE ["\u5C0F\u8BF4", "\u77ED\u7BC7"] \u4E2D\u9009\u62E9
-10. "status": \u91CD\u8981\u89C4\u5219\uFF1A\u5982\u679C fanficType \u662F "\u5C0F\u8BF4"\uFF0Cstatus \u5FC5\u987B\u4E25\u683C\u4E3A "\u8FDE\u8F7D\u4E2D"\uFF1B\u5982\u679C fanficType \u662F "\u77ED\u7BC7"\uFF0Cstatus \u5FC5\u987B\u4E25\u683C\u4E3A "\u77ED\u7BC7"
-11. "tags": \u5305\u542B 2-4 \u4E2A\u5206\u7C7B\u6807\u7B7E\u7684\u6570\u7EC4\uFF0C\u9009\u81EA ["\u6821\u56ED", "\u73B0\u4EE3", "\u67B6\u7A7A", "ABO", "\u5947\u5E7B", "\u53E4\u98CE", "\u65E0\u9650\u6D41", "\u7834\u955C\u91CD\u5706", "\u5F3A\u5F3A", "\u6551\u8D4E", "\u751C\u6587", "\u79D1\u5E7B", "\u65E5\u5E38"] \u52A0\u4E0A ["\u63A8\u8350"]
-12. "summary": 100\u5B57\u5DE6\u53F3\u7684\u9AD8\u8D28\u91CF\u7CBE\u70BC\u4F5C\u54C1\u7B80\u4ECB
-14. "chapters": \u91CD\u8981\u5DEE\u5F02\u89C4\u5219\uFF08\u957F\u7BC7\u5C0F\u8BF4\u4E0E\u540C\u4EBA\u77ED\u7BC7\u7ED3\u6784\u5FC5\u987B\u622A\u7136\u4E0D\u540C\uFF09\uFF1A
-    - \u5982\u679C\u662F\u3010\u5C0F\u8BF4\u3011\uFF08status\u4E3A\u8FDE\u8F7D\u4E2D\uFF09\uFF1Achapters \u5305\u542B\u7B2C\u4E00\u7AE0\u6B63\u6587\uFF0Ctitle \u5FC5\u987B\u5F62\u5982 "\u7B2C 1 \u7AE0 \u7AE0\u8282\u5C0F\u6807\u9898"\uFF0Ccontent \u4E3A\u957F\u7BC7\u5C0F\u8BF4\u7684\u7CBE\u5F69\u5F00\u5C40\uFF1B
-    - \u5982\u679C\u662F\u3010\u77ED\u7BC7\u3011\uFF08status\u4E3A\u77ED\u7BC7\uFF09\uFF1Achapters \u5FC5\u987B\u662F\u4E00\u7BC7\u6709\u5934\u6709\u5C3E\u3001\u60C5\u8282\u5B8C\u6574\u72EC\u7ACB\u7684\u77ED\u7BC7\u6545\u4E8B\uFF08\u975E\u8FDE\u8F7D\u622A\u65AD\uFF09\uFF0Ctitle \u7EDD\u5BF9\u4E0D\u80FD\u5E26\u6709\u201C\u7B2C1\u7AE0\u201D\u6216\u201C\u7B2C\u4E00\u7AE0\u201D\uFF0C\u800C\u662F\u76F4\u63A5\u663E\u793A\u77ED\u7BC7\u81EA\u8EAB\u6807\u9898\uFF08\u5373\u548C title \u4E00\u81F4\u6216\u76F4\u63A5\u4E3A\u77ED\u7BC7\u7BC7\u540D\uFF09\uFF0Ccontent \u4E3A\u8D77\u627F\u8F6C\u5408\u5B8C\u6574\u3001\u611F\u60C5\u9971\u6EE1\u7684\u5B8C\u6574\u77ED\u7BC7\u3002` + (resolvedWbPrompt ? `
+7. "role2Setting": "\u89D2\u82722\u5177\u4F53\u4EBA\u8BBE\u4E0E\u6027\u683C\u7279\u8272\uFF0830-60\u5B57\uFF09"
+8. "backgroundSetting": "\u4E16\u754C\u89C2\u4E0E\u80CC\u666F\u8BBE\u5B9A\uFF0830-60\u5B57\uFF09"
+9. "pairMode": "char_char" \u6216 "user_char"
+10. "fanficType": \u968F\u673A\u4ECE ["\u5C0F\u8BF4", "\u77ED\u7BC7"] \u4E2D\u9009\u62E9\uFF083\u7BC7\u4E2D\u5FC5\u987B\u540C\u65F6\u5305\u542B"\u5C0F\u8BF4"\u4E0E"\u77ED\u7BC7"\uFF09
+11. "status": \u5982\u679C fanficType \u662F "\u5C0F\u8BF4"\uFF0Cstatus \u5FC5\u987B\u4E25\u683C\u4E3A "\u8FDE\u8F7D\u4E2D"\uFF1B\u5982\u679C fanficType \u662F "\u77ED\u7BC7"\uFF0Cstatus \u5FC5\u987B\u4E25\u683C\u4E3A "\u77ED\u7BC7"
+12. "tags": \u5305\u542B 2-4 \u4E2A\u5206\u7C7B\u6807\u7B7E\u7684\u6570\u7EC4\uFF0C\u9009\u81EA ["\u6821\u56ED", "\u73B0\u4EE3", "\u67B6\u7A7A", "ABO", "\u5947\u5E7B", "\u53E4\u98CE", "\u65E0\u9650\u6D41", "\u7834\u955C\u91CD\u5706", "\u5F3A\u5F3A", "\u6551\u8D4E", "\u751C\u6587", "\u79D1\u5E7B", "\u65E5\u5E38"] \u52A0\u4E0A ["\u63A8\u8350"]
+13. "summary": 80~120\u5B57\u7684\u9AD8\u8D28\u91CF\u7CBE\u70BC\u4F5C\u54C1\u7B80\u4ECB
+14. "firstChapterTitle": \u5982\u679C\u662F"\u5C0F\u8BF4"\uFF0C\u5F62\u5982 "\u7B2C 1 \u7AE0 \u7AE0\u8282\u5C0F\u6807\u9898"\uFF1B\u5982\u679C\u662F"\u77ED\u7BC7"\uFF0C\u76F4\u63A5\u4E0E title \u4E00\u81F4\uFF08\u4E0D\u80FD\u5305\u542B\u201C\u7B2C1\u7AE0\u201D\u6216\u201C\u7B2C\u4E00\u7AE0\u201D\uFF09` + (resolvedWbPrompt ? `
 
 ${resolvedWbPrompt}` : "");
-      const userPrompt = `\u8BF7\u7ACB\u5373\u751F\u6210 3 \u7BC7\u5168\u65B0\u968F\u673A\u540C\u4EBA\u6587\u4F5C\u54C1\uFF08\u5FC5\u987B\u5305\u542B\u957F\u7BC7\u5C0F\u8BF4\u3010\u8FDE\u8F7D\u4E2D\uFF0C\u7B2C\u4E00\u7AE0\u3011\u4E0E\u540C\u4EBA\u77ED\u7BC7\u3010\u77ED\u7BC7\uFF0C\u6807\u9898\u76F4\u63A5\u4E3A\u7BC7\u540D\u4E14\u6B63\u6587\u5B8C\u6574\u6709\u5934\u6709\u5C3E\u3011\uFF0C\u4F5C\u8005\u540D\u968F\u673A\uFF09\u7684\u7EAF JSON \u6570\u7EC4\uFF1A`;
+      const outlineUserPrompt = `\u8BF7\u7ACB\u5373\u751F\u6210 3 \u7BC7\u5168\u65B0\u968F\u673A\u540C\u4EBA\u6587\u4F5C\u54C1\u7684\u4F01\u5212\u5143\u6570\u636E\uFF08\u542B\u5C0F\u8BF4\u4E0E\u77ED\u7BC7\uFF0C\u4F5C\u8005\u540D\u4E0E\u9898\u6750\u968F\u673A\uFF09\u7684\u7EAF JSON \u6570\u7EC4\uFF1A`;
+      const outlineResp = await callShiyeLlmText({
+        keyToUse,
+        apiBaseUrl,
+        rawModel,
+        parsedTemp,
+        systemPrompt: outlineSystemPrompt,
+        userPrompt: outlineUserPrompt
+      });
+      if (outlineResp.error || !outlineResp.text) {
+        return res.status(outlineResp.status || 500).json({
+          success: false,
+          error: outlineResp.error || "AI \u54CD\u5E94\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5 API \u8BBE\u7F6E\u540E\u91CD\u8BD5\u3002"
+        });
+      }
       const parseFanficsJson = (rawText) => {
         let cleaned = rawText.replace(/```json/gi, "").replace(/```/g, "").trim();
         const first = cleaned.indexOf("[");
@@ -1983,74 +2192,70 @@ ${resolvedWbPrompt}` : "");
         }
         return JSON.parse(cleaned);
       };
-      const isOpenAiCompatible = !!apiBaseUrl || !rawModel.toLowerCase().startsWith("gemini");
-      if (isOpenAiCompatible && apiBaseUrl) {
-        let endpointUrl = apiBaseUrl.trim().replace(/\/+$/, "");
-        if (!endpointUrl.endsWith("/chat/completions")) {
-          if (endpointUrl.endsWith("/v1")) endpointUrl += "/chat/completions";
-          else endpointUrl += "/v1/chat/completions";
+      let outlines;
+      try {
+        outlines = parseFanficsJson(outlineResp.text);
+        if (!Array.isArray(outlines) || outlines.length === 0) {
+          throw new Error("Empty outlines");
         }
-        const openAiResp = await fetch(endpointUrl, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${keyToUse}`
-          },
-          body: JSON.stringify({
-            model: rawModel,
-            messages: [
-              { role: "system", content: systemPrompt },
-              { role: "user", content: userPrompt }
-            ],
-            temperature: parsedTemp
-          })
+      } catch {
+        return res.status(500).json({
+          success: false,
+          error: "AI \u54CD\u5E94\u683C\u5F0F\u89E3\u6790\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5 API \u8BBE\u7F6E\u540E\u91CD\u8BD5\u3002"
         });
-        if (openAiResp.ok) {
-          const data = await openAiResp.json();
-          const reply = data.choices?.[0]?.message?.content || "";
-          if (reply.trim()) {
-            try {
-              const fanficsList = parseFanficsJson(reply);
-              if (Array.isArray(fanficsList) && fanficsList.length > 0) {
-                return res.json({ success: true, fanfics: fanficsList });
-              }
-            } catch (e) {
-            }
-          }
-        }
       }
-      const ai = new import_genai.GoogleGenAI({
-        apiKey: keyToUse,
-        httpOptions: { headers: { "User-Agent": "aistudio-build" } }
-      });
-      const modelCandidates = rawModel.toLowerCase().startsWith("gemini") ? Array.from(/* @__PURE__ */ new Set([rawModel, ...DEFAULT_GEMINI_MODELS])) : DEFAULT_GEMINI_MODELS;
-      let replyText = "";
-      for (const mName of modelCandidates) {
-        try {
-          const response = await ai.models.generateContent({
-            model: mName,
-            contents: userPrompt,
-            config: {
-              systemInstruction: systemPrompt
-            }
+      const stage2Results = await Promise.all(
+        outlines.slice(0, 3).map(async (item) => {
+          const isShort = item.fanficType === "\u77ED\u7BC7" || item.status === "\u77ED\u7BC7";
+          const assignedType = isShort ? "\u77ED\u7BC7" : "\u5C0F\u8BF4";
+          const assignedStatus = isShort ? "\u77ED\u7BC7" : "\u8FDE\u8F7D\u4E2D";
+          const desiredChapTitle = isShort ? String(item.firstChapterTitle || item.title || "\u77ED\u7BC7\u6B63\u6587").replace(/^第\s*[0-9一二三四五六七八九十]+\s*章[\s:：]*/g, "").trim() : String(item.firstChapterTitle || "\u7B2C 1 \u7AE0 \u521D\u9022").trim();
+          const proseRes = await generateShiyeFanficChapterProse({
+            title: item.title,
+            fanficType: assignedType,
+            status: assignedStatus,
+            summary: item.summary,
+            role1Name: item.role1Name,
+            role1Setting: item.role1Setting,
+            role2Name: item.role2Name,
+            role2Setting: item.role2Setting,
+            backgroundSetting: item.backgroundSetting,
+            chapterIndex: 1,
+            customChapterTitle: desiredChapTitle,
+            chapterPrompt: isShort ? "\u8BF7\u5B8C\u6574\u8BB2\u8FF0\u8FD9\u6BB5\u72EC\u7ACB\u7684\u77ED\u7BC7\u6545\u4E8B\uFF0C\u4E25\u683C\u4FDD\u6301\u5728 800~1000 \u5B57\u4E4B\u95F4\uFF0C\u611F\u60C5\u9971\u6EE1\u3001\u6536\u5C3E\u6709\u529B\u3002" : "\u8BF7\u5C55\u5F00\u957F\u7BC7\u5C0F\u8BF4\u7684\u7CBE\u5F69\u7B2C\u4E00\u7AE0\uFF0C\u4E25\u683C\u5199\u8DB3 2000 \u5B57\u4E0A\u4E0B\uFF081800~2200\u5B57\uFF09\uFF0C\u6CE8\u91CD\u573A\u666F\u63CF\u5199\u3001\u4EBA\u7269\u4E92\u52A8\u4E0E\u5BF9\u8BDD\u7EC6\u8282\u3002",
+            resolvedWbPrompt,
+            keyToUse,
+            apiBaseUrl,
+            rawModel,
+            parsedTemp
           });
-          if (response.text) {
-            replyText = response.text;
-            break;
-          }
-        } catch (e) {
-        }
+          return { item, assignedType, assignedStatus, desiredChapTitle, proseRes };
+        })
+      );
+      if (stage2Results.every((r) => r.proseRes.error || !r.proseRes.chapterContent)) {
+        const firstErr = stage2Results.find((r) => r.proseRes.error)?.proseRes;
+        return res.status(firstErr?.status || 500).json({
+          success: false,
+          error: firstErr?.error || "AI \u6B63\u6587\u751F\u6210\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5 API \u8BBE\u7F6E\u540E\u91CD\u8BD5\u3002"
+        });
       }
-      if (replyText.trim()) {
-        try {
-          const fanficsList = parseFanficsJson(replyText);
-          if (Array.isArray(fanficsList) && fanficsList.length > 0) {
-            return res.json({ success: true, fanfics: fanficsList });
-          }
-        } catch (e) {
+      const enrichedFanfics = stage2Results.map(
+        ({ item, assignedType, assignedStatus, desiredChapTitle, proseRes }) => {
+          const finalBody = proseRes.chapterContent || String(item.summary || "\u98CE\u8FC7\u957F\u8857\uFF0C\u843D\u53F6\u62C2\u9636\uFF0C\u4E24\u4EBA\u7684\u6545\u4E8B\u5728\u8FD9\u4E00\u523B\u6084\u7136\u62C9\u5F00\u5E8F\u5E55...").trim();
+          return {
+            ...item,
+            fanficType: assignedType,
+            status: assignedStatus,
+            chapters: [
+              {
+                title: proseRes.chapterTitle || desiredChapTitle,
+                content: finalBody
+              }
+            ]
+          };
         }
-      }
-      return res.status(500).json({ success: false, error: "AI \u54CD\u5E94\u683C\u5F0F\u89E3\u6790\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5 API \u8BBE\u7F6E\u540E\u91CD\u8BD5\u3002" });
+      );
+      return res.json({ success: true, fanfics: enrichedFanfics });
     } catch (err) {
       console.error("Shiye generate random fanfics error:", err);
       return res.status(500).json({ success: false, error: err.message || "\u751F\u6210\u968F\u673A\u540C\u4EBA\u6587\u5931\u8D25" });
@@ -2185,18 +2390,60 @@ ${customTitle ? `\u3010\u6307\u5B9A\u6807\u9898\u3011\uFF1A${customTitle}
       return res.status(500).json({ success: false, error: err.message || "\u751F\u6210\u968F\u7B14\u5931\u8D25" });
     }
   });
+  const isPrivateOrRestrictedIp = (ipRaw) => {
+    const ip = ipRaw.trim().toLowerCase().replace(/^\[|\]$/g, "");
+    if (!ip) return true;
+    const mappedV4 = ip.startsWith("::ffff:") ? ip.slice(7) : ip;
+    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(mappedV4)) {
+      const parts = mappedV4.split(".").map((n) => parseInt(n, 10));
+      if (parts.some((n) => isNaN(n) || n < 0 || n > 255)) return true;
+      const [a, b] = parts;
+      if (a === 0 || a === 10 || a === 127) return true;
+      if (a === 169 && b === 254) return true;
+      if (a === 172 && b >= 16 && b <= 31) return true;
+      if (a === 192 && b === 168) return true;
+      if (a === 100 && b >= 64 && b <= 127) return true;
+      if (a >= 224) return true;
+      return false;
+    }
+    if (ip === "::1" || ip === "::" || ip.startsWith("fc") || ip.startsWith("fd") || ip.startsWith("fe80") || ip.startsWith("ff")) {
+      return true;
+    }
+    return false;
+  };
   const validateSafeHttpUrl = (rawUrl) => {
     try {
       const parsed = new URL(rawUrl.trim());
       if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
       const host = parsed.hostname.toLowerCase();
-      if (host === "localhost" || host === "127.0.0.1" || host === "0.0.0.0" || host === "::1" || host.endsWith(".local") || /^10\./.test(host) || /^192\.168\./.test(host) || /^169\.254\./.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host)) {
+      if (!host || host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal") || isPrivateOrRestrictedIp(host) && /^[\d.:[\]]+$/.test(host)) {
         return null;
       }
       return parsed;
     } catch {
       return null;
     }
+  };
+  const validateSafePublicUrlWithDns = async (rawUrl) => {
+    const parsed = validateSafeHttpUrl(rawUrl);
+    if (!parsed) return null;
+    const host = parsed.hostname.toLowerCase();
+    if (/^[\d.]+$/.test(host) || host.includes(":")) {
+      return isPrivateOrRestrictedIp(host) ? null : parsed;
+    }
+    try {
+      const results = await Promise.race([
+        import_promises.default.lookup(host, { all: true }),
+        new Promise((resolve) => setTimeout(() => resolve(null), 2500))
+      ]);
+      if (Array.isArray(results) && results.length > 0) {
+        if (results.some((entry) => isPrivateOrRestrictedIp(entry.address))) {
+          return null;
+        }
+      }
+    } catch {
+    }
+    return parsed;
   };
   const parseMcpJsonOrSse = (rawText) => {
     const trimmed = rawText.trim();
@@ -2220,50 +2467,223 @@ ${customTitle ? `\u3010\u6307\u5B9A\u6807\u9898\u3011\uFF1A${customTitle}
       return lastParsed;
     }
   };
-  const sendMcpJsonRpc = async (endpoint, method, params, extraHeaders, sessionId) => {
-    const headers = {
-      "Content-Type": "application/json",
-      Accept: "application/json, text/event-stream",
-      ...extraHeaders || {}
+  const createProxyMcpSession = (endpointUrl, transport, extraHeaders) => {
+    let postEndpoint = endpointUrl;
+    let sessionId;
+    let nextId = 1;
+    let sseController = null;
+    let closed = false;
+    const pendingResolvers = /* @__PURE__ */ new Map();
+    const openSseIfNeeded = async () => {
+      if (transport !== "sse") return;
+      const controller = new AbortController();
+      sseController = controller;
+      const connectTimer = setTimeout(() => controller.abort(), 1e4);
+      try {
+        const resp = await fetch(endpointUrl, {
+          method: "GET",
+          headers: {
+            Accept: "text/event-stream",
+            "Cache-Control": "no-cache",
+            ...extraHeaders || {}
+          },
+          signal: controller.signal
+        });
+        if (!resp.ok) {
+          if (resp.status === 405 || resp.status === 400 || resp.status === 404) {
+            controller.abort();
+            sseController = null;
+            return;
+          }
+          const errTxt = (await resp.text().catch(() => "")).slice(0, 160);
+          throw new Error(`HTTP ${resp.status}${errTxt ? `: ${errTxt}` : ""}`);
+        }
+        const cType = resp.headers.get("content-type") || "";
+        if (!cType.includes("text/event-stream") || !resp.body) {
+          return;
+        }
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        let endpointResolved = false;
+        const processChunk = (chunkText) => {
+          buffer += chunkText.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+          let sepIdx = buffer.indexOf("\n\n");
+          while (sepIdx !== -1) {
+            const block = buffer.slice(0, sepIdx);
+            buffer = buffer.slice(sepIdx + 2);
+            sepIdx = buffer.indexOf("\n\n");
+            if (!block.trim()) continue;
+            let eventName = "message";
+            const dataLines = [];
+            for (const line of block.split("\n")) {
+              if (!line || line.startsWith(":")) continue;
+              if (line.startsWith("event:")) {
+                eventName = line.slice(6).trim() || "message";
+              } else if (line.startsWith("data:")) {
+                dataLines.push(line.slice(5).replace(/^ /, ""));
+              }
+            }
+            const payload = dataLines.join("\n").trim();
+            if (!payload) continue;
+            if (eventName === "endpoint") {
+              try {
+                const candidate = new URL(payload, endpointUrl);
+                if (validateSafeHttpUrl(candidate.toString())) {
+                  postEndpoint = candidate.toString();
+                }
+              } catch {
+              }
+              endpointResolved = true;
+            } else {
+              try {
+                const rpc = JSON.parse(payload);
+                if (rpc && rpc.id !== void 0 && rpc.id !== null) {
+                  const waiter = pendingResolvers.get(rpc.id);
+                  if (waiter) {
+                    pendingResolvers.delete(rpc.id);
+                    waiter.resolve(rpc);
+                  }
+                }
+              } catch {
+              }
+            }
+          }
+        };
+        while (!endpointResolved && !closed) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          if (value) processChunk(decoder.decode(value, { stream: true }));
+        }
+        clearTimeout(connectTimer);
+        void (async () => {
+          try {
+            while (!closed) {
+              const { value, done } = await reader.read();
+              if (done) break;
+              if (value) processChunk(decoder.decode(value, { stream: true }));
+            }
+          } catch (streamErr) {
+            if (!closed) {
+              const err = streamErr instanceof Error ? streamErr : new Error(String(streamErr));
+              for (const [, waiter] of pendingResolvers.entries()) {
+                waiter.reject(err);
+              }
+              pendingResolvers.clear();
+            }
+          }
+        })();
+      } finally {
+        clearTimeout(connectTimer);
+      }
     };
-    if (sessionId) {
-      headers["mcp-session-id"] = sessionId;
-    }
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 12e3);
-    try {
-      const resp = await fetch(endpoint, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: Date.now(),
-          method,
-          params: params || {}
-        }),
-        signal: controller.signal
-      });
-      const text = await resp.text();
-      const respSessionId = resp.headers.get("mcp-session-id") || sessionId;
-      const parsed = parseMcpJsonOrSse(text);
-      if (!resp.ok) {
-        throw new Error(parsed?.error?.message || `HTTP ${resp.status}: ${text.slice(0, 160)}`);
-      }
-      if (parsed?.error) {
-        throw new Error(parsed.error.message || JSON.stringify(parsed.error));
-      }
-      return {
-        data: parsed?.result ?? parsed,
-        sessionId: respSessionId
+    const request = async (method, params) => {
+      const id = nextId++;
+      const headers = {
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        ...extraHeaders || {}
       };
-    } finally {
-      clearTimeout(timer);
-    }
+      if (sessionId) headers["mcp-session-id"] = sessionId;
+      let sseWaiter = null;
+      if (transport === "sse" && sseController) {
+        sseWaiter = new Promise((resolve, reject) => {
+          const waitTimer = setTimeout(() => {
+            pendingResolvers.delete(id);
+            reject(new Error(`\u8FDE\u63A5 MCP \u670D\u52A1\u8D85\u65F6 (${method})`));
+          }, 12e3);
+          pendingResolvers.set(id, {
+            resolve: (rpc) => {
+              clearTimeout(waitTimer);
+              resolve(rpc);
+            },
+            reject: (err) => {
+              clearTimeout(waitTimer);
+              reject(err);
+            }
+          });
+        });
+      }
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 12e3);
+      try {
+        const resp = await fetch(postEndpoint, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id,
+            method,
+            params: params || {}
+          }),
+          signal: controller.signal
+        });
+        clearTimeout(timer);
+        sessionId = resp.headers.get("mcp-session-id") || sessionId;
+        const text = await resp.text();
+        const parsed = parseMcpJsonOrSse(text);
+        if (!resp.ok) {
+          pendingResolvers.delete(id);
+          throw new Error(parsed?.error?.message || `HTTP ${resp.status}: ${text.slice(0, 160)}`);
+        }
+        if (parsed && (parsed.result !== void 0 || parsed.error)) {
+          pendingResolvers.delete(id);
+          if (parsed.error) {
+            throw new Error(parsed.error.message || JSON.stringify(parsed.error));
+          }
+          return parsed.result ?? parsed;
+        }
+        if (sseWaiter) {
+          const sseRpc = await sseWaiter;
+          if (sseRpc?.error) {
+            throw new Error(sseRpc.error.message || JSON.stringify(sseRpc.error));
+          }
+          return sseRpc?.result ?? sseRpc;
+        }
+        throw new Error(`MCP \u670D\u52A1\u5668\u672A\u8FD4\u56DE\u6709\u6548\u7684 JSON-RPC \u54CD\u5E94 (${method})`);
+      } catch (err) {
+        clearTimeout(timer);
+        pendingResolvers.delete(id);
+        throw err;
+      }
+    };
+    const notify = async (method, params) => {
+      const headers = {
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        ...extraHeaders || {}
+      };
+      if (sessionId) headers["mcp-session-id"] = sessionId;
+      try {
+        await fetch(postEndpoint, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ jsonrpc: "2.0", method, params: params || {} })
+        });
+      } catch {
+      }
+    };
+    const close = () => {
+      closed = true;
+      if (sseController) {
+        try {
+          sseController.abort();
+        } catch {
+        }
+        sseController = null;
+      }
+      for (const [, waiter] of pendingResolvers.entries()) {
+        waiter.reject(new Error("MCP \u4F1A\u8BDD\u5DF2\u5173\u95ED"));
+      }
+      pendingResolvers.clear();
+    };
+    return { openSseIfNeeded, request, notify, close };
   };
   app.post("/api/mcp/probe", async (req, res) => {
     const startedAt = Date.now();
+    let mcpSession = null;
     try {
-      const { url, headers } = req.body || {};
+      const { url, transport, headers } = req.body || {};
       const parsedUrl = validateSafeHttpUrl(String(url || ""));
       if (!parsedUrl) {
         return res.status(400).json({
@@ -2279,31 +2699,25 @@ ${customTitle ? `\u3010\u6307\u5B9A\u6807\u9898\u3011\uFF1A${customTitle}
           }
         }
       }
-      let sessionId;
+      mcpSession = createProxyMcpSession(
+        parsedUrl.toString(),
+        typeof transport === "string" ? transport : void 0,
+        safeHeaders
+      );
+      await mcpSession.openSseIfNeeded();
       let serverInfo = null;
       try {
-        const initResp = await sendMcpJsonRpc(
-          parsedUrl.toString(),
-          "initialize",
-          {
-            protocolVersion: "2024-11-05",
-            capabilities: {},
-            clientInfo: { name: "ai-phone-mcp-client", version: "1.0.0" }
-          },
-          safeHeaders
-        );
-        sessionId = initResp.sessionId;
-        serverInfo = initResp.data?.serverInfo || null;
+        const initData = await mcpSession.request("initialize", {
+          protocolVersion: "2024-11-05",
+          capabilities: {},
+          clientInfo: { name: "ai-phone-mcp-client", version: "1.0.0" }
+        });
+        serverInfo = initData?.serverInfo || null;
+        await mcpSession.notify("notifications/initialized", {});
       } catch {
       }
-      const toolsResp = await sendMcpJsonRpc(
-        parsedUrl.toString(),
-        "tools/list",
-        {},
-        safeHeaders,
-        sessionId
-      );
-      const rawTools = Array.isArray(toolsResp.data?.tools) ? toolsResp.data.tools : [];
+      const toolsData = await mcpSession.request("tools/list", {});
+      const rawTools = Array.isArray(toolsData?.tools) ? toolsData.tools : [];
       const tools = rawTools.map((t) => ({
         name: String(t?.name || "unknown_tool"),
         description: String(t?.description || ""),
@@ -2321,12 +2735,15 @@ ${customTitle ? `\u3010\u6307\u5B9A\u6807\u9898\u3011\uFF1A${customTitle}
         error: err?.name === "AbortError" ? "\u8FDE\u63A5 MCP \u670D\u52A1\u8D85\u65F6\uFF0812s\uFF09" : err?.message || "MCP \u63A2\u6D4B\u5931\u8D25",
         latencyMs: Date.now() - startedAt
       });
+    } finally {
+      mcpSession?.close();
     }
   });
   app.post("/api/mcp/call", async (req, res) => {
     const startedAt = Date.now();
+    let mcpSession = null;
     try {
-      const { url, headers, toolName, arguments: toolArgs } = req.body || {};
+      const { url, transport, headers, toolName, arguments: toolArgs } = req.body || {};
       const parsedUrl = validateSafeHttpUrl(String(url || ""));
       if (!parsedUrl) {
         return res.status(400).json({
@@ -2345,34 +2762,28 @@ ${customTitle ? `\u3010\u6307\u5B9A\u6807\u9898\u3011\uFF1A${customTitle}
           }
         }
       }
-      let sessionId;
+      mcpSession = createProxyMcpSession(
+        parsedUrl.toString(),
+        typeof transport === "string" ? transport : void 0,
+        safeHeaders
+      );
+      await mcpSession.openSseIfNeeded();
       try {
-        const initResp = await sendMcpJsonRpc(
-          parsedUrl.toString(),
-          "initialize",
-          {
-            protocolVersion: "2024-11-05",
-            capabilities: {},
-            clientInfo: { name: "ai-phone-mcp-client", version: "1.0.0" }
-          },
-          safeHeaders
-        );
-        sessionId = initResp.sessionId;
+        await mcpSession.request("initialize", {
+          protocolVersion: "2024-11-05",
+          capabilities: {},
+          clientInfo: { name: "ai-phone-mcp-client", version: "1.0.0" }
+        });
+        await mcpSession.notify("notifications/initialized", {});
       } catch {
       }
-      const callResp = await sendMcpJsonRpc(
-        parsedUrl.toString(),
-        "tools/call",
-        {
-          name: toolName,
-          arguments: toolArgs && typeof toolArgs === "object" ? toolArgs : {}
-        },
-        safeHeaders,
-        sessionId
-      );
+      const callData = await mcpSession.request("tools/call", {
+        name: toolName,
+        arguments: toolArgs && typeof toolArgs === "object" ? toolArgs : {}
+      });
       return res.json({
         ok: true,
-        result: callResp.data,
+        result: callData,
         latencyMs: Date.now() - startedAt
       });
     } catch (err) {
@@ -2381,6 +2792,8 @@ ${customTitle ? `\u3010\u6307\u5B9A\u6807\u9898\u3011\uFF1A${customTitle}
         error: err?.name === "AbortError" ? "\u8C03\u7528 MCP \u5DE5\u5177\u8D85\u65F6\uFF0812s\uFF09" : err?.message || "MCP \u5DE5\u5177\u8C03\u7528\u5931\u8D25",
         latencyMs: Date.now() - startedAt
       });
+    } finally {
+      mcpSession?.close();
     }
   });
   app.post("/api/mcp/fetch", async (req, res) => {
@@ -2426,6 +2839,781 @@ ${customTitle ? `\u3010\u6307\u5B9A\u6807\u9898\u3011\uFF1A${customTitle}
         ok: false,
         error: err?.name === "AbortError" ? "\u6293\u53D6\u7F51\u9875\u8D85\u65F6\uFF0810s\uFF09" : err?.message || "\u7F51\u9875\u6293\u53D6\u5931\u8D25",
         latencyMs: Date.now() - startedAt
+      });
+    }
+  });
+  const KNOWN_LINK_APPS = [
+    { match: /(?:^|\.)(?:bilibili\.com|b23\.tv|biligame\.com|bili2233\.cn)$/i, appName: "\u54D4\u54E9\u54D4\u54E9" },
+    { match: /(?:^|\.)(?:xiaohongshu\.com|xhslink\.com|xhslink\.cn|xhs\.com|rednote\.com)$/i, appName: "\u5C0F\u7EA2\u4E66" },
+    { match: /(?:^|\.)(?:douyin\.com|iesdouyin\.com)$/i, appName: "\u6296\u97F3" },
+    { match: /(?:^|\.)(?:mp\.weixin\.qq\.com|weixin\.qq\.com)$/i, appName: "\u5FAE\u4FE1\u516C\u4F17\u53F7" },
+    { match: /(?:^|\.)(?:weibo\.com|weibo\.cn|t\.cn)$/i, appName: "\u5FAE\u535A" },
+    { match: /(?:^|\.)(?:zhihu\.com)$/i, appName: "\u77E5\u4E4E" },
+    { match: /(?:^|\.)(?:music\.163\.com|163cn\.tv)$/i, appName: "\u7F51\u6613\u4E91\u97F3\u4E50" },
+    { match: /(?:^|\.)(?:y\.qq\.com)$/i, appName: "QQ\u97F3\u4E50" },
+    { match: /(?:^|\.)(?:kugou\.com)$/i, appName: "\u9177\u72D7\u97F3\u4E50" },
+    { match: /(?:^|\.)(?:kuwo\.cn)$/i, appName: "\u9177\u6211\u97F3\u4E50" },
+    { match: /(?:^|\.)(?:taobao\.com|tb\.cn|tmall\.com)$/i, appName: "\u6DD8\u5B9D" },
+    { match: /(?:^|\.)(?:jd\.com|3\.cn)$/i, appName: "\u4EAC\u4E1C" },
+    { match: /(?:^|\.)(?:pinduoduo\.com|yangkeduo\.com)$/i, appName: "\u62FC\u591A\u591A" },
+    { match: /(?:^|\.)(?:douban\.com)$/i, appName: "\u8C46\u74E3" },
+    { match: /(?:^|\.)(?:tieba\.baidu\.com)$/i, appName: "\u767E\u5EA6\u8D34\u5427" },
+    { match: /(?:^|\.)(?:baidu\.com)$/i, appName: "\u767E\u5EA6" },
+    { match: /(?:^|\.)(?:github\.com)$/i, appName: "GitHub" },
+    { match: /(?:^|\.)(?:youtube\.com|youtu\.be)$/i, appName: "YouTube" },
+    { match: /(?:^|\.)(?:x\.com|twitter\.com)$/i, appName: "X" },
+    { match: /(?:^|\.)(?:instagram\.com)$/i, appName: "Instagram" },
+    { match: /(?:^|\.)(?:tiktok\.com)$/i, appName: "TikTok" },
+    { match: /(?:^|\.)(?:spotify\.com)$/i, appName: "Spotify" },
+    { match: /(?:^|\.)(?:apple\.com)$/i, appName: "Apple" },
+    { match: /(?:^|\.)(?:notion\.so|notion\.site)$/i, appName: "Notion" },
+    { match: /(?:^|\.)(?:juejin\.cn)$/i, appName: "\u6398\u91D1" },
+    { match: /(?:^|\.)(?:csdn\.net)$/i, appName: "CSDN" },
+    { match: /(?:^|\.)(?:sspai\.com)$/i, appName: "\u5C11\u6570\u6D3E" },
+    { match: /(?:^|\.)(?:lofter\.com)$/i, appName: "LOFTER" },
+    { match: /(?:^|\.)(?:pixiv\.net)$/i, appName: "Pixiv" },
+    { match: /(?:^|\.)(?:archiveofourown\.org)$/i, appName: "AO3" },
+    { match: /(?:^|\.)(?:kuaishou\.com)$/i, appName: "\u5FEB\u624B" },
+    { match: /(?:^|\.)(?:iqiyi\.com)$/i, appName: "\u7231\u5947\u827A" },
+    { match: /(?:^|\.)(?:v\.qq\.com)$/i, appName: "\u817E\u8BAF\u89C6\u9891" },
+    { match: /(?:^|\.)(?:youku\.com)$/i, appName: "\u4F18\u9177" },
+    { match: /(?:^|\.)(?:mgtv\.com)$/i, appName: "\u8292\u679CTV" },
+    { match: /(?:^|\.)(?:feishu\.cn)$/i, appName: "\u98DE\u4E66" },
+    { match: /(?:^|\.)(?:yuque\.com)$/i, appName: "\u8BED\u96C0" },
+    { match: /(?:^|\.)(?:toutiao\.com)$/i, appName: "\u4ECA\u65E5\u5934\u6761" },
+    { match: /(?:^|\.)(?:reddit\.com)$/i, appName: "Reddit" },
+    { match: /(?:^|\.)(?:medium\.com)$/i, appName: "Medium" }
+  ];
+  const inferAppNameFromHostname = (hostname) => {
+    const cleanHost = hostname.toLowerCase().replace(/^www\./, "");
+    const matched = KNOWN_LINK_APPS.find((item) => item.match.test(cleanHost));
+    return matched ? matched.appName : cleanHost;
+  };
+  const decodeHtmlEntities = (input) => {
+    return input.replace(/&#x([0-9a-f]+);/gi, (_m, hex) => {
+      const cp = parseInt(hex, 16);
+      return Number.isFinite(cp) && cp > 0 && cp <= 1114111 ? String.fromCodePoint(cp) : "";
+    }).replace(/&#(\d+);/g, (_m, dec) => {
+      const cp = parseInt(dec, 10);
+      return Number.isFinite(cp) && cp > 0 && cp <= 1114111 ? String.fromCodePoint(cp) : "";
+    }).replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'").replace(/\s+/g, " ").trim();
+  };
+  const stripHtmlTags = (input) => {
+    return decodeHtmlEntities(
+      String(input || "").replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, " ")
+    );
+  };
+  const parseHtmlTagAttributes = (tagStr) => {
+    const attrs = {};
+    const attrRegex = /([a-zA-Z0-9_:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
+    let match;
+    while ((match = attrRegex.exec(tagStr)) !== null) {
+      const key = match[1].toLowerCase();
+      const val = match[2] ?? match[3] ?? match[4] ?? "";
+      attrs[key] = val;
+    }
+    return attrs;
+  };
+  const resolveSafeImageUrl = (rawCandidate, baseUrl) => {
+    const cleaned = decodeHtmlEntities(String(rawCandidate || "").replace(/\\u002F/gi, "/").replace(/\\\//g, "/")).trim();
+    if (!cleaned || /^data:/i.test(cleaned) || /^javascript:/i.test(cleaned)) return "";
+    try {
+      const resolved = new URL(cleaned, baseUrl);
+      if (!validateSafeHttpUrl(resolved.toString())) return "";
+      if (resolved.protocol === "http:" && baseUrl.protocol === "https:") {
+        resolved.protocol = "https:";
+      }
+      return resolved.toString();
+    } catch {
+      return "";
+    }
+  };
+  const isAntiBotOrPlaceholderTitle = (rawTitle) => {
+    const t = String(rawTitle || "").trim();
+    if (!t) return true;
+    return /^(?:403\s*forbidden|404\s*not\s*found|just a moment|attention required|access denied|sina visitor system|visitor system|请稍候|安全验证|环境异常|访问验证|页面不存在|验证|登录(?:\s*[-–—|｜].*)?|sign\s*in(?:\s*[-–—|｜].*)?|log\s*in(?:\s*[-–—|｜].*)?|rednote\s*[-–—]\s*share.*|微博\s*[-–—]\s*随时随地发现新鲜事|小红书\s*[-–—]\s*你的生活.*|抖音\s*[-–—]\s*记录美好生活|知乎\s*[-–—]\s*有问题，就会有答案)$/i.test(
+      t
+    );
+  };
+  const isPlaceholderDescription = (rawDesc) => {
+    const d = String(rawDesc || "").trim();
+    if (!d) return false;
+    return /^(?:来小红书，?和全世界最有趣的人做朋友|小红书，?标记我的生活|随时随地发现新鲜事|记录美好生活).*$/i.test(
+      d
+    );
+  };
+  const cleanPlatformTitle = (rawTitle, appName) => {
+    let t = decodeHtmlEntities(String(rawTitle || "")).trim();
+    if (!t || isAntiBotOrPlaceholderTitle(t)) return "";
+    t = t.replace(/\s*[-–—_|｜]\s*(?:小红书|rednote|微博|知乎|抖音|豆瓣|哔哩哔哩(?:_bilibili)?|bilibili|微信公众号)\s*$/i, "").replace(/\s*_哔哩哔哩_bilibili\s*$/i, "").trim();
+    if (appName && (t.toLowerCase() === appName.toLowerCase() || t.toLowerCase() === "rednote")) return "";
+    return t;
+  };
+  const extractShareCopyHints = (rawInput) => {
+    const cleaned = String(rawInput || "").replace(/https?:\/\/[^\s<>"'\u4e00-\u9fa5\u3000-\u303f\uff00-\uffef]+/gi, " ").replace(/^\s*\d+(?:\.\d+)?\s+/, "").replace(/(?:保留这段|复制后打开|复制这段|打开)(?:.*?)(?:【[^】]*】|小红书|抖音|淘宝|微博|快手|哔哩哔哩|瞧瞧|看看|查看).*$/i, "").replace(/复制打开抖音，看看/gi, "").replace(/\b\d{2}\/\d{2}\s+[A-Za-z0-9@/:._-]+\s*$/g, "").trim();
+    if (!cleaned) return { hintTitle: "", hintDescription: "" };
+    const lines = cleaned.split(/\r?\n+/).map((line) => line.replace(/^[【\[]|[】\]]$/g, "").replace(/\s+/g, " ").trim()).filter((line) => line.length >= 2);
+    if (lines.length === 0) return { hintTitle: "", hintDescription: "" };
+    if (lines.length === 1) {
+      const text = lines[0];
+      if (text.length <= 42) {
+        return { hintTitle: text.slice(0, 140), hintDescription: "" };
+      }
+      const splitIdx = text.search(/[。！？!?\n]/);
+      if (splitIdx >= 6 && splitIdx <= 42) {
+        return {
+          hintTitle: text.slice(0, splitIdx).trim().slice(0, 140),
+          hintDescription: text.slice(splitIdx + 1).trim().slice(0, 220)
+        };
+      }
+      return {
+        hintTitle: text.slice(0, 42).trim(),
+        hintDescription: text.slice(0, 220)
+      };
+    }
+    return {
+      hintTitle: lines[0].slice(0, 140),
+      hintDescription: lines.slice(1).join(" ").slice(0, 220)
+    };
+  };
+  const findFirstMatchingJsonValue = (root, predicate, maxDepth = 8) => {
+    if (!root || typeof root !== "object" || maxDepth < 0) return null;
+    if (predicate(root)) return root;
+    const values = Array.isArray(root) ? root : Object.values(root);
+    for (const val of values) {
+      if (val && typeof val === "object") {
+        const found = findFirstMatchingJsonValue(val, predicate, maxDepth - 1);
+        if (found) return found;
+      }
+    }
+    return null;
+  };
+  const extractHtmlPreviewMetadata = (html, finalUrl) => {
+    const metaValues = /* @__PURE__ */ new Map();
+    const metaTags = html.match(/<meta\b[^>]*>/gi) || [];
+    for (const tag of metaTags) {
+      const attrs = parseHtmlTagAttributes(tag);
+      const key = (attrs.property || attrs.name || attrs.itemprop || "").toLowerCase().trim();
+      const val = attrs.content || "";
+      if (key && val && !metaValues.has(key)) {
+        metaValues.set(key, decodeHtmlEntities(val));
+      }
+    }
+    const linkIcons = {};
+    const linkTags = html.match(/<link\b[^>]*>/gi) || [];
+    for (const tag of linkTags) {
+      const attrs = parseHtmlTagAttributes(tag);
+      const rel = (attrs.rel || "").toLowerCase();
+      const href = attrs.href || "";
+      if (!href) continue;
+      if (rel.includes("apple-touch-icon") && !linkIcons.apple) {
+        linkIcons.apple = href;
+      } else if (rel.includes("icon") && !linkIcons.icon) {
+        linkIcons.icon = href;
+      } else if (rel === "image_src" && !linkIcons.imageSrc) {
+        linkIcons.imageSrc = href;
+      }
+    }
+    const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+    const htmlTitle = titleMatch ? decodeHtmlEntities(titleMatch[1]) : "";
+    let rawTitle = metaValues.get("og:title") || metaValues.get("twitter:title") || metaValues.get("title") || htmlTitle;
+    let rawDescription = metaValues.get("og:description") || metaValues.get("twitter:description") || metaValues.get("description") || "";
+    let rawCover = metaValues.get("og:image:secure_url") || metaValues.get("og:image") || metaValues.get("twitter:image:src") || metaValues.get("twitter:image") || metaValues.get("image") || linkIcons.imageSrc || "";
+    const siteNameFromMeta = metaValues.get("og:site_name") || metaValues.get("application-name") || metaValues.get("apple-mobile-web-app-title") || "";
+    const hostLower = finalUrl.hostname.toLowerCase();
+    if (!rawTitle || !rawDescription || !rawCover || isAntiBotOrPlaceholderTitle(rawTitle)) {
+      const ldMatches = html.match(/<script[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi) || [];
+      for (const block of ldMatches) {
+        const inner = block.replace(/^<script[^>]*>/i, "").replace(/<\/script>$/i, "").trim();
+        if (!inner) continue;
+        try {
+          const parsed = JSON.parse(inner);
+          const item = Array.isArray(parsed) ? parsed[0] : parsed;
+          if (item && typeof item === "object") {
+            if ((!rawTitle || isAntiBotOrPlaceholderTitle(rawTitle)) && (item.headline || item.name)) {
+              rawTitle = String(item.headline || item.name);
+            }
+            if (!rawDescription && item.description) {
+              rawDescription = String(item.description);
+            }
+            if (!rawCover) {
+              const ldImg = Array.isArray(item.image) ? item.image[0]?.url || item.image[0] : typeof item.image === "object" ? item.image?.url : item.image || item.thumbnailUrl;
+              if (typeof ldImg === "string") rawCover = ldImg;
+            }
+          }
+        } catch {
+        }
+      }
+    }
+    if (hostLower.includes("xiaohongshu.com") || hostLower.includes("xhslink.com") || hostLower.includes("xhslink.cn") || hostLower.includes("rednote.com")) {
+      const stateMatch = html.match(
+        /window\.__INITIAL_STATE__\s*=\s*(\{[\s\S]*?\})\s*(?:;|<\/script>)/i
+      );
+      if (stateMatch?.[1]) {
+        try {
+          const sanitizedJson = stateMatch[1].replace(/:\s*undefined\b/g, ":null");
+          const state = JSON.parse(sanitizedJson);
+          const noteObj = state?.noteData?.data?.noteData || findFirstMatchingJsonValue(
+            state,
+            (obj) => obj && typeof obj === "object" && (typeof obj.title === "string" || typeof obj.desc === "string") && (Array.isArray(obj.imageList) || typeof obj.noteId === "string" || obj.type === "normal" || obj.type === "video")
+          );
+          if (noteObj) {
+            const noteTitle = decodeHtmlEntities(String(noteObj.title || "")).trim();
+            const noteDesc = decodeHtmlEntities(String(noteObj.desc || "")).trim();
+            const authorName = decodeHtmlEntities(String(noteObj.user?.nickname || noteObj.user?.nickName || "")).trim();
+            if (noteTitle) {
+              rawTitle = noteTitle;
+            } else if (noteDesc && (!rawTitle || isAntiBotOrPlaceholderTitle(rawTitle))) {
+              const firstLine = noteDesc.split(/\n/)[0]?.trim() || noteDesc;
+              rawTitle = firstLine.slice(0, 48);
+            } else if (authorName && (!rawTitle || isAntiBotOrPlaceholderTitle(rawTitle))) {
+              rawTitle = `${authorName}\u7684\u5C0F\u7EA2\u4E66\u7B14\u8BB0`;
+            }
+            if (noteDesc && (!rawDescription || isPlaceholderDescription(rawDescription) || rawDescription.length < noteDesc.length)) {
+              rawDescription = noteDesc;
+            }
+            if (!rawCover && Array.isArray(noteObj.imageList) && noteObj.imageList.length > 0) {
+              const firstImg = noteObj.imageList[0];
+              rawCover = firstImg?.urlDefault || firstImg?.urlPre || firstImg?.url || firstImg?.infoList?.[0]?.url || "";
+            }
+          }
+        } catch {
+        }
+      }
+      if (!rawCover) {
+        const xhsImgMatch = html.match(/https?:\/\/(?:sns-[a-z0-9-]+\.(?:xhscdn|rednotecdn)\.com\/[^"'\s\\<>]+|ci\.xiaohongshu\.com\/[^"'\s\\<>]+)/i);
+        if (xhsImgMatch?.[0]) {
+          rawCover = xhsImgMatch[0];
+        }
+      }
+    }
+    if (hostLower.includes("weibo.cn") || hostLower.includes("weibo.com")) {
+      const renderMatch = html.match(/var\s+\$render_data\s*=\s*(\[[\s\S]*?\])\s*(?:\[0\]|;)/i);
+      if (renderMatch?.[1]) {
+        try {
+          const parsed = JSON.parse(renderMatch[1]);
+          const status = parsed?.[0]?.status || parsed?.status;
+          if (status && typeof status === "object") {
+            const postText = stripHtmlTags(status.text || status.raw_text || "");
+            const pageTitle = decodeHtmlEntities(String(status.page_info?.title || "")).trim();
+            const author = decodeHtmlEntities(String(status.user?.screen_name || "")).trim();
+            if (pageTitle) {
+              rawTitle = pageTitle;
+            } else if (author && (!rawTitle || isAntiBotOrPlaceholderTitle(rawTitle))) {
+              rawTitle = `${author}\u7684\u5FAE\u535A`;
+            } else if (postText && (!rawTitle || isAntiBotOrPlaceholderTitle(rawTitle))) {
+              rawTitle = postText.slice(0, 42);
+            }
+            if (postText && !rawDescription) {
+              rawDescription = postText;
+            }
+            if (!rawCover) {
+              rawCover = status.page_info?.page_pic?.url || status.pics?.[0]?.large?.url || status.pics?.[0]?.url || status.retweeted_status?.pics?.[0]?.url || status.user?.avatar_hd || "";
+            }
+          }
+        } catch {
+        }
+      }
+    }
+    if (hostLower.includes("douyin.com") || hostLower.includes("iesdouyin.com")) {
+      const renderScript = html.match(/<script[^>]*id=["']RENDER_DATA["'][^>]*>([\s\S]*?)<\/script>/i);
+      const routerMatch = html.match(/window\._ROUTER_DATA\s*=\s*(\{[\s\S]*?\})\s*(?:;|<\/script>)/i);
+      const jsonCandidates = [];
+      if (renderScript?.[1]) {
+        try {
+          jsonCandidates.push(JSON.parse(decodeURIComponent(renderScript[1].trim())));
+        } catch {
+        }
+      }
+      if (routerMatch?.[1]) {
+        try {
+          jsonCandidates.push(JSON.parse(routerMatch[1].replace(/:\s*undefined\b/g, ":null")));
+        } catch {
+        }
+      }
+      for (const data of jsonCandidates) {
+        const videoItem = findFirstMatchingJsonValue(
+          data,
+          (obj) => obj && typeof obj === "object" && typeof obj.desc === "string" && (obj.video || obj.author)
+        );
+        if (videoItem) {
+          const dyDesc = decodeHtmlEntities(String(videoItem.desc || "")).trim();
+          const dyAuthor = decodeHtmlEntities(String(videoItem.author?.nickname || "")).trim();
+          if (dyDesc && (!rawTitle || isAntiBotOrPlaceholderTitle(rawTitle))) {
+            rawTitle = dyDesc.slice(0, 48);
+          } else if (dyAuthor && (!rawTitle || isAntiBotOrPlaceholderTitle(rawTitle))) {
+            rawTitle = `${dyAuthor}\u7684\u6296\u97F3\u4F5C\u54C1`;
+          }
+          if (dyDesc && !rawDescription) {
+            rawDescription = dyDesc;
+          }
+          if (!rawCover) {
+            rawCover = videoItem.video?.cover?.url_list?.[0] || videoItem.video?.origin_cover?.url_list?.[0] || videoItem.author?.avatar_thumb?.url_list?.[0] || "";
+          }
+          break;
+        }
+      }
+    }
+    if (hostLower.includes("mp.weixin.qq.com")) {
+      if (!rawTitle || isAntiBotOrPlaceholderTitle(rawTitle)) {
+        const msgTitle = html.match(/var\s+msg_title\s*=\s*["']([^"']+)["']/i);
+        if (msgTitle?.[1]) rawTitle = decodeHtmlEntities(msgTitle[1]);
+      }
+      if (!rawDescription) {
+        const msgDesc = html.match(/var\s+msg_desc\s*=\s*["']([^"']+)["']/i);
+        if (msgDesc?.[1]) rawDescription = decodeHtmlEntities(msgDesc[1]);
+      }
+      if (!rawCover) {
+        const msgCdn = html.match(/var\s+msg_cdn_url\s*=\s*["']([^"']+)["']/i);
+        if (msgCdn?.[1]) rawCover = msgCdn[1];
+      }
+    }
+    if (!rawTitle || isAntiBotOrPlaceholderTitle(rawTitle)) {
+      const h1Match = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
+      if (h1Match?.[1]) {
+        const h1Text = stripHtmlTags(h1Match[1]).slice(0, 120);
+        if (h1Text && !isAntiBotOrPlaceholderTitle(h1Text)) {
+          rawTitle = h1Text;
+        }
+      }
+    }
+    if (!rawDescription) {
+      const pMatches = html.match(/<p[^>]*>([\s\S]*?)<\/p>/gi) || [];
+      for (const pTag of pMatches.slice(0, 12)) {
+        const pText = stripHtmlTags(pTag);
+        if (pText.length >= 16 && !isPlaceholderDescription(pText)) {
+          rawDescription = pText.slice(0, 220);
+          break;
+        }
+      }
+    }
+    if (!rawCover) {
+      const imgTags = html.match(/<img\b[^>]*>/gi) || [];
+      for (const tag of imgTags.slice(0, 30)) {
+        const attrs = parseHtmlTagAttributes(tag);
+        const candidate = attrs.src || attrs["data-src"] || attrs["data-original"] || "";
+        if (!candidate || /^data:/i.test(candidate) || /(?:\.ico|\.svg|1x1|spacer|pixel|captcha|qrcode|favicon)/i.test(candidate)) {
+          continue;
+        }
+        const safeCandidate = resolveSafeImageUrl(candidate, finalUrl);
+        if (safeCandidate) {
+          rawCover = safeCandidate;
+          break;
+        }
+      }
+    }
+    const mappedApp = inferAppNameFromHostname(finalUrl.hostname);
+    const isKnownMapped = mappedApp !== finalUrl.hostname.toLowerCase().replace(/^www\./, "");
+    const appName = (isKnownMapped ? mappedApp : siteNameFromMeta || mappedApp).slice(0, 40);
+    const cleanedTitle = cleanPlatformTitle(rawTitle, appName);
+    let cleanedDesc = decodeHtmlEntities(rawDescription || "").trim();
+    if (isPlaceholderDescription(cleanedDesc)) {
+      cleanedDesc = "";
+    }
+    if (cleanedDesc && cleanedTitle && cleanedDesc === cleanedTitle) {
+      cleanedDesc = "";
+    }
+    const cover = resolveSafeImageUrl(rawCover, finalUrl);
+    const appIcon = resolveSafeImageUrl(linkIcons.apple || linkIcons.icon || "", finalUrl) || `${finalUrl.origin}/favicon.ico`;
+    return {
+      title: cleanedTitle.slice(0, 140),
+      description: cleanedDesc.slice(0, 220),
+      cover,
+      appName,
+      appIcon
+    };
+  };
+  const LINK_UA_DESKTOP = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+  const LINK_UA_MOBILE = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
+  const LINK_UA_WECHAT = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.50(0x18003237) NetType/WIFI Language/zh_CN";
+  const fetchHtmlDocumentWithRedirects = async (startUrl, userAgent, referer) => {
+    let currentUrl = startUrl;
+    let finalResponse = null;
+    for (let hop = 0; hop < 6; hop++) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 7500);
+      try {
+        const resp = await fetch(currentUrl.toString(), {
+          method: "GET",
+          redirect: "manual",
+          headers: {
+            "User-Agent": userAgent,
+            Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+            ...referer ? { Referer: referer } : {}
+          },
+          signal: controller.signal
+        });
+        if (resp.status >= 300 && resp.status < 400) {
+          const loc = resp.headers.get("location");
+          if (!loc) {
+            finalResponse = resp;
+            break;
+          }
+          try {
+            await resp.body?.cancel();
+          } catch {
+          }
+          const nextCandidate = new URL(loc, currentUrl).toString();
+          const safeNext = await validateSafePublicUrlWithDns(nextCandidate);
+          if (!safeNext) {
+            return {
+              finalUrl: currentUrl,
+              html: "",
+              blockedRedirectError: "\u94FE\u63A5\u91CD\u5B9A\u5411\u5230\u4E0D\u53D7\u652F\u6301\u6216\u5185\u7F51\u5730\u5740\uFF0C\u5DF2\u963B\u6B62\u8BFB\u53D6\u3002"
+            };
+          }
+          currentUrl = safeNext;
+          continue;
+        }
+        finalResponse = resp;
+        break;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    let html = "";
+    if (finalResponse && finalResponse.body) {
+      const contentType = (finalResponse.headers.get("content-type") || "").toLowerCase();
+      if (contentType.includes("text/html") || contentType.includes("application/xhtml") || !contentType) {
+        const reader = finalResponse.body.getReader();
+        const chunks = [];
+        let totalBytes = 0;
+        const MAX_HTML_BYTES = 1536 * 1024;
+        while (totalBytes < MAX_HTML_BYTES) {
+          const { value, done } = await reader.read();
+          if (done || !value) break;
+          chunks.push(value);
+          totalBytes += value.byteLength;
+        }
+        try {
+          await reader.cancel();
+        } catch {
+        }
+        const merged = new Uint8Array(totalBytes);
+        let offset = 0;
+        for (const chunk of chunks) {
+          merged.set(chunk, offset);
+          offset += chunk.byteLength;
+        }
+        html = new TextDecoder("utf-8", { fatal: false }).decode(merged);
+        const charsetMatch = contentType.match(/charset\s*=\s*([a-zA-Z0-9_-]+)/i) || html.match(/charset\s*=\s*["']?\s*([a-zA-Z0-9_-]+)/i);
+        const detectedCharset = (charsetMatch?.[1] || "").toLowerCase();
+        if (detectedCharset === "gbk" || detectedCharset === "gb2312" || detectedCharset === "gb18030") {
+          try {
+            html = new TextDecoder("gb18030", { fatal: false }).decode(merged);
+          } catch {
+          }
+        }
+        if (html.length < 24e3) {
+          const refreshMatch = html.match(
+            /<meta[^>]*http-equiv\s*=\s*["']refresh["'][^>]*content\s*=\s*["'][^"']*url=([^"'\s>]+)/i
+          );
+          if (refreshMatch?.[1]) {
+            const refreshCandidate = new URL(decodeHtmlEntities(refreshMatch[1]), currentUrl).toString();
+            const safeRefresh = await validateSafePublicUrlWithDns(refreshCandidate);
+            if (safeRefresh && safeRefresh.toString() !== currentUrl.toString()) {
+              return fetchHtmlDocumentWithRedirects(safeRefresh, userAgent, currentUrl.origin);
+            }
+          }
+        }
+      } else {
+        try {
+          await finalResponse.body.cancel();
+        } catch {
+        }
+      }
+    }
+    return { finalUrl: currentUrl, html };
+  };
+  const inferImageRefererForHost = (imgHost, refParam) => {
+    const h = imgHost.toLowerCase();
+    if (/(?:^|\.)(?:sinaimg\.cn|weibo\.cn|weibo\.com)$/.test(h)) return "https://weibo.com/";
+    if (/(?:^|\.)hdslb\.com$/.test(h)) return "https://www.bilibili.com/";
+    if (/(?:^|\.)(?:qpic\.cn|qlogo\.cn)$/.test(h)) return "https://mp.weixin.qq.com/";
+    if (/(?:^|\.)(?:xhscdn\.com|rednotecdn\.com)$/.test(h)) return "https://www.xiaohongshu.com/";
+    if (/(?:^|\.)douyinpic\.com$/.test(h)) return "https://www.douyin.com/";
+    if (/(?:^|\.)zhimg\.com$/.test(h)) return "https://www.zhihu.com/";
+    if (/(?:^|\.)126\.net$/.test(h)) return "https://music.163.com/";
+    if (refParam) {
+      const parsedRef = validateSafeHttpUrl(refParam);
+      if (parsedRef) return `${parsedRef.origin}/`;
+    }
+    return void 0;
+  };
+  app.get("/api/link-image", async (req, res) => {
+    try {
+      const rawImageUrl = String(req.query?.url || "").trim();
+      const rawRefUrl = String(req.query?.ref || "").trim();
+      let currentUrl = await validateSafePublicUrlWithDns(rawImageUrl);
+      if (!currentUrl) {
+        return res.status(400).end("Invalid image URL");
+      }
+      let finalResp = null;
+      for (let hop = 0; hop < 4; hop++) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 7500);
+        try {
+          const referer = inferImageRefererForHost(currentUrl.hostname, rawRefUrl);
+          const resp = await fetch(currentUrl.toString(), {
+            method: "GET",
+            redirect: "manual",
+            headers: {
+              "User-Agent": LINK_UA_DESKTOP,
+              Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+              ...referer ? { Referer: referer } : {}
+            },
+            signal: controller.signal
+          });
+          if (resp.status >= 300 && resp.status < 400) {
+            const loc = resp.headers.get("location");
+            if (!loc) {
+              finalResp = resp;
+              break;
+            }
+            try {
+              await resp.body?.cancel();
+            } catch {
+            }
+            const nextSafe = await validateSafePublicUrlWithDns(new URL(loc, currentUrl).toString());
+            if (!nextSafe) {
+              return res.status(400).end("Blocked redirect");
+            }
+            currentUrl = nextSafe;
+            continue;
+          }
+          finalResp = resp;
+          break;
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+      if (!finalResp || !finalResp.ok || !finalResp.body) {
+        try {
+          await finalResp?.body?.cancel();
+        } catch {
+        }
+        return res.status(404).end("Image fetch failed");
+      }
+      const contentType = (finalResp.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+      if (!/^image\/(?:jpeg|jpg|png|webp|gif|avif|bmp|x-icon|vnd\.microsoft\.icon)$/i.test(contentType)) {
+        try {
+          await finalResp.body.cancel();
+        } catch {
+        }
+        return res.status(415).end("Unsupported image media type");
+      }
+      const reader = finalResp.body.getReader();
+      const chunks = [];
+      let totalBytes = 0;
+      const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+      while (totalBytes < MAX_IMAGE_BYTES) {
+        const { value, done } = await reader.read();
+        if (done || !value) break;
+        chunks.push(value);
+        totalBytes += value.byteLength;
+      }
+      try {
+        await reader.cancel();
+      } catch {
+      }
+      const merged = Buffer.concat(chunks, totalBytes);
+      res.setHeader("Content-Type", contentType);
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Content-Security-Policy", "default-src 'none'");
+      res.setHeader("Cache-Control", "public, max-age=86400");
+      return res.send(merged);
+    } catch {
+      return res.status(502).end("Image proxy error");
+    }
+  });
+  app.post("/api/link-preview", async (req, res) => {
+    try {
+      const rawInput = String(req.body?.url || "").trim();
+      const urlMatch = rawInput.match(/https?:\/\/[^\s<>"'\u4e00-\u9fa5\u3000-\u303f\uff00-\uffef]+/i);
+      let extractedRawUrl = (urlMatch ? urlMatch[0] : rawInput).replace(/[.,;:!?)\]}>」』】》]+$/, "");
+      extractedRawUrl = extractedRawUrl.replace(
+        /^(https?:\/\/music\.163\.com)\/#\/((?:song|playlist|album|djradio|program|artist)\?[^#\s]+)/i,
+        "$1/$2"
+      );
+      const initialUrl = await validateSafePublicUrlWithDns(extractedRawUrl);
+      if (!initialUrl) {
+        return res.status(400).json({
+          ok: false,
+          error: "\u8BF7\u8F93\u5165\u6709\u6548\u7684\u516C\u7F51 HTTP / HTTPS \u94FE\u63A5\u3002"
+        });
+      }
+      const initialHost = initialUrl.hostname.toLowerCase();
+      const isWechatArticleHost = /mp\.weixin\.qq\.com/i.test(initialHost);
+      const isMobileSocialHost = /(?:xhslink\.com|xhslink\.cn|xiaohongshu\.com|rednote\.com|weibo\.com|weibo\.cn|t\.cn|douyin\.com|iesdouyin\.com|b23\.tv|163cn\.tv|music\.163\.com)/i.test(
+        initialHost
+      );
+      const primaryUa = isWechatArticleHost ? LINK_UA_WECHAT : isMobileSocialHost ? LINK_UA_MOBILE : LINK_UA_DESKTOP;
+      const firstPass = await fetchHtmlDocumentWithRedirects(initialUrl, primaryUa);
+      if (firstPass.blockedRedirectError) {
+        return res.status(400).json({
+          ok: false,
+          error: firstPass.blockedRedirectError
+        });
+      }
+      let currentUrl = firstPass.finalUrl;
+      let domain = currentUrl.hostname.toLowerCase().replace(/^www\./, "");
+      let fallbackAppName = inferAppNameFromHostname(currentUrl.hostname);
+      let meta = firstPass.html ? extractHtmlPreviewMetadata(firstPass.html, currentUrl) : {
+        title: "",
+        description: "",
+        cover: "",
+        appName: fallbackAppName,
+        appIcon: `${currentUrl.origin}/favicon.ico`
+      };
+      const isGateOrLoginUrl = (u) => /\/(?:login|signin|passport|visitor)/i.test(u.pathname) || /visitor\.passport\.weibo\.cn/i.test(u.hostname);
+      const landedOnLoginGate = isGateOrLoginUrl(currentUrl);
+      if (!meta.title || !meta.cover || landedOnLoginGate) {
+        const retryUa = isMobileSocialHost ? LINK_UA_DESKTOP : LINK_UA_MOBILE;
+        try {
+          const secondPass = await fetchHtmlDocumentWithRedirects(initialUrl, retryUa);
+          if (!secondPass.blockedRedirectError && secondPass.html) {
+            const retryMeta = extractHtmlPreviewMetadata(secondPass.html, secondPass.finalUrl);
+            const retryLoginGate = isGateOrLoginUrl(secondPass.finalUrl);
+            if (!retryLoginGate && (retryMeta.title || retryMeta.cover)) {
+              currentUrl = secondPass.finalUrl;
+              domain = currentUrl.hostname.toLowerCase().replace(/^www\./, "");
+              fallbackAppName = inferAppNameFromHostname(currentUrl.hostname);
+              if (retryMeta.title) meta.title = retryMeta.title;
+              if (retryMeta.description) meta.description = retryMeta.description;
+              if (retryMeta.cover) meta.cover = retryMeta.cover;
+              if (retryMeta.appIcon) meta.appIcon = retryMeta.appIcon;
+              if (retryMeta.appName) meta.appName = retryMeta.appName;
+            }
+          }
+        } catch {
+        }
+      }
+      if (isGateOrLoginUrl(currentUrl) && (initialHost.includes("weibo.") || currentUrl.hostname.includes("weibo."))) {
+        const targetParam = currentUrl.searchParams.get("url");
+        const cleanTarget = targetParam ? validateSafeHttpUrl(targetParam) : null;
+        currentUrl = cleanTarget || initialUrl;
+        domain = currentUrl.hostname.toLowerCase().replace(/^www\./, "");
+        fallbackAppName = inferAppNameFromHostname(currentUrl.hostname);
+        meta.appIcon = `${currentUrl.origin}/favicon.ico`;
+        if (!meta.appName || /visitor/i.test(meta.appName)) {
+          meta.appName = "\u5FAE\u535A";
+        }
+      }
+      const weiboHost = currentUrl.hostname.toLowerCase();
+      if (weiboHost.includes("weibo.com") || weiboHost.includes("weibo.cn")) {
+        const weiboIdMatch = currentUrl.pathname.match(/\/\d+\/([A-Za-z0-9]+)/) || currentUrl.pathname.match(/\/(?:detail|status)\/([A-Za-z0-9]+)/i) || initialUrl.pathname.match(/\/\d+\/([A-Za-z0-9]+)/) || initialUrl.pathname.match(/\/(?:detail|status)\/([A-Za-z0-9]+)/i);
+        if (weiboIdMatch?.[1] && (!meta.title || !meta.description || !meta.cover)) {
+          try {
+            const weiboApi = `https://m.weibo.cn/statuses/show?id=${encodeURIComponent(weiboIdMatch[1])}`;
+            const safeWeiboApi = await validateSafePublicUrlWithDns(weiboApi);
+            if (safeWeiboApi) {
+              const ctrl = new AbortController();
+              const t = setTimeout(() => ctrl.abort(), 5e3);
+              try {
+                const wResp = await fetch(safeWeiboApi.toString(), {
+                  headers: {
+                    "User-Agent": LINK_UA_MOBILE,
+                    Referer: "https://m.weibo.cn/",
+                    "X-Requested-With": "XMLHttpRequest",
+                    Accept: "application/json, text/plain, */*"
+                  },
+                  signal: ctrl.signal
+                });
+                const wJson = await wResp.json().catch(() => null);
+                const statusData = wJson?.data;
+                if (wJson?.ok === 1 && statusData) {
+                  const postText = stripHtmlTags(statusData.text || statusData.raw_text || "");
+                  const authorName = decodeHtmlEntities(String(statusData.user?.screen_name || "")).trim();
+                  const pageTitle = decodeHtmlEntities(String(statusData.page_info?.title || "")).trim();
+                  const authorAttribution = authorName ? `\u6765\u81EA ${authorName} \u7684\u5FAE\u535A` : "";
+                  if (!meta.title) {
+                    if (pageTitle) {
+                      meta.title = pageTitle.slice(0, 140);
+                    } else if (postText) {
+                      meta.title = postText.slice(0, 80);
+                    } else if (authorName) {
+                      meta.title = `${authorName}\u7684\u5FAE\u535A`;
+                    }
+                  }
+                  if (!meta.description) {
+                    if (pageTitle && postText) {
+                      meta.description = postText.slice(0, 220);
+                    } else if (postText && authorAttribution) {
+                      meta.description = postText.length > 80 ? `${authorAttribution}\uFF1A${postText.slice(80)}`.slice(0, 220) : authorAttribution;
+                    }
+                  }
+                  if (!meta.cover) {
+                    const candidateCover = statusData.page_info?.page_pic?.url || statusData.pics?.[0]?.large?.url || statusData.pics?.[0]?.url || statusData.retweeted_status?.pics?.[0]?.url || statusData.user?.avatar_hd || "";
+                    if (candidateCover) {
+                      meta.cover = resolveSafeImageUrl(String(candidateCover), currentUrl);
+                    }
+                  }
+                  meta.appName = "\u5FAE\u535A";
+                }
+              } finally {
+                clearTimeout(t);
+              }
+            }
+          } catch {
+          }
+        }
+      }
+      if (currentUrl.hostname.toLowerCase().includes("bilibili.com") && (!meta.title || !meta.cover)) {
+        const bvMatch = currentUrl.pathname.match(/\/(BV[0-9A-Za-z]{10})/i);
+        const avMatch = currentUrl.pathname.match(/\/av(\d+)/i);
+        if (bvMatch || avMatch) {
+          try {
+            const biliQuery = bvMatch ? `bvid=${encodeURIComponent(bvMatch[1])}` : `aid=${encodeURIComponent(avMatch[1])}`;
+            const biliApi = `https://api.bilibili.com/x/web-interface/view?${biliQuery}`;
+            const safeApi = await validateSafePublicUrlWithDns(biliApi);
+            if (safeApi) {
+              const ctrl = new AbortController();
+              const t = setTimeout(() => ctrl.abort(), 4500);
+              try {
+                const bResp = await fetch(safeApi.toString(), {
+                  headers: { "User-Agent": LINK_UA_DESKTOP, Referer: "https://www.bilibili.com" },
+                  signal: ctrl.signal
+                });
+                const bJson = await bResp.json().catch(() => null);
+                if (bJson?.code === 0 && bJson?.data) {
+                  if (!meta.title && bJson.data.title) {
+                    meta.title = String(bJson.data.title).trim().slice(0, 140);
+                  }
+                  if (!meta.description && bJson.data.desc) {
+                    meta.description = String(bJson.data.desc).trim().slice(0, 220);
+                  }
+                  if (!meta.cover && bJson.data.pic) {
+                    meta.cover = resolveSafeImageUrl(String(bJson.data.pic), currentUrl);
+                  }
+                  meta.appName = "\u54D4\u54E9\u54D4\u54E9";
+                }
+              } finally {
+                clearTimeout(t);
+              }
+            }
+          } catch {
+          }
+        }
+      }
+      const { hintTitle, hintDescription } = extractShareCopyHints(rawInput);
+      const resolvedTitle = meta.title || hintTitle || `${fallbackAppName}\u5206\u4EAB\u94FE\u63A5`;
+      const resolvedDescription = meta.description || (hintDescription && hintDescription !== resolvedTitle ? hintDescription : "");
+      return res.json({
+        ok: true,
+        url: currentUrl.toString(),
+        title: resolvedTitle.slice(0, 140),
+        description: resolvedDescription.slice(0, 220),
+        cover: meta.cover,
+        appName: meta.appName || fallbackAppName,
+        appIcon: meta.appIcon,
+        domain,
+        partial: !meta.title && !hintTitle
+      });
+    } catch (err) {
+      return res.status(200).json({
+        ok: false,
+        error: err?.name === "AbortError" ? "\u8BFB\u53D6\u94FE\u63A5\u8D85\u65F6\uFF0C\u8BF7\u68C0\u67E5\u94FE\u63A5\u662F\u5426\u53EF\u8BBF\u95EE" : "\u8BFB\u53D6\u94FE\u63A5\u4FE1\u606F\u5931\u8D25"
       });
     }
   });
