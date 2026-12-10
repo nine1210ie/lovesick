@@ -23,6 +23,8 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 
 // server.ts
 var import_express = __toESM(require("express"), 1);
+var import_fs = __toESM(require("fs"), 1);
+var import_os = __toESM(require("os"), 1);
 var import_http = __toESM(require("http"), 1);
 var import_path = __toESM(require("path"), 1);
 var import_promises = __toESM(require("dns/promises"), 1);
@@ -195,104 +197,141 @@ ${explanation}
       return res.status(500).json({ ok: false, message: "\u8BFB\u53D6\u624B\u673A\u5929\u6C14\u5931\u8D25" });
     }
   });
+  const serverBootTime = Date.now();
+  const resolveAppBuildVersion = () => {
+    try {
+      const distIndexPath = import_path.default.join(process.cwd(), "dist", "index.html");
+      if (import_fs.default.existsSync(distIndexPath)) {
+        const stat = import_fs.default.statSync(distIndexPath);
+        return `build-${Math.floor(stat.mtimeMs)}-${stat.size}`;
+      }
+    } catch {
+    }
+    return `dev-${serverBootTime}`;
+  };
+  app.get("/api/app-version", (_req, res) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("Expires", "0");
+    return res.json({
+      ok: true,
+      version: resolveAppBuildVersion(),
+      timestamp: Date.now()
+    });
+  });
   const customPwaStore = /* @__PURE__ */ new Map();
-  const MAX_CUSTOM_PWA_ENTRIES = 60;
+  const MAX_CUSTOM_PWA_ENTRIES = 80;
+  const PWA_DISK_CACHE_DIR = import_path.default.join(import_os.default.tmpdir(), "lovesick_pwa_cache_v1");
   const sanitizePwaClientId = (raw) => {
     const cleaned = String(raw || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48);
     return cleaned || "default";
   };
-  app.post("/api/pwa/custom-config", (req, res) => {
+  const decodePwaDataUrl = (raw) => {
+    if (typeof raw !== "string" || !raw.startsWith("data:image/")) return null;
+    const match = raw.match(/^data:(image\/(?:png|jpeg|jpg));base64,([A-Za-z0-9+/=\s]+)$/i);
+    if (!match) return null;
+    const mime = match[1].toLowerCase() === "image/jpg" ? "image/jpeg" : match[1].toLowerCase();
+    const buf = Buffer.from(match[2].replace(/\s+/g, ""), "base64");
+    if (buf.length === 0 || buf.length > 2 * 1024 * 1024) return null;
+    return { buf, mime };
+  };
+  const persistCustomPwaToDisk = (safeId, entry) => {
     try {
-      const { clientId, iconDataUrl, staticPreset, appName } = req.body || {};
-      const safeId = sanitizePwaClientId(clientId);
-      const safeName = String(appName || "Lovesick").trim().slice(0, 32) || "Lovesick";
-      const version = Date.now();
-      let entry = {
-        iconMime: "image/png",
-        appName: safeName,
-        version
+      import_fs.default.mkdirSync(PWA_DISK_CACHE_DIR, { recursive: true });
+      const payload = {
+        icon180Base64: entry.icon180Buffer ? entry.icon180Buffer.toString("base64") : void 0,
+        icon192Base64: entry.icon192Buffer ? entry.icon192Buffer.toString("base64") : void 0,
+        icon512Base64: entry.icon512Buffer ? entry.icon512Buffer.toString("base64") : void 0,
+        iconMime: entry.iconMime,
+        staticPreset: entry.staticPreset,
+        staticIcon180: entry.staticIcon180,
+        staticIcon192: entry.staticIcon192,
+        staticIcon512: entry.staticIcon512,
+        appName: entry.appName,
+        version: entry.version
       };
-      if (typeof iconDataUrl === "string" && iconDataUrl.startsWith("data:image/")) {
-        const match = iconDataUrl.match(/^data:(image\/(?:png|jpeg|jpg));base64,([A-Za-z0-9+/=\s]+)$/i);
-        if (match) {
-          const mime = match[1].toLowerCase() === "image/jpg" ? "image/jpeg" : match[1].toLowerCase();
-          const buf = Buffer.from(match[2].replace(/\s+/g, ""), "base64");
-          if (buf.length > 0 && buf.length <= 2 * 1024 * 1024) {
-            entry.iconBuffer = buf;
-            entry.iconMime = mime;
-          }
-        }
-      } else if (staticPreset === "preset2") {
-        entry.staticIcon180 = "/pwa-icon-2-180.png";
-        entry.staticIcon192 = "/pwa-icon-2-192.png";
-        entry.staticIcon512 = "/pwa-icon-2.png";
-      } else {
-        entry.staticIcon180 = "/apple-touch-icon.png";
-        entry.staticIcon192 = "/pwa-192x192.png";
-        entry.staticIcon512 = "/pwa-512x512.png";
-      }
-      if (customPwaStore.has(safeId)) {
-        customPwaStore.delete(safeId);
-      } else if (customPwaStore.size >= MAX_CUSTOM_PWA_ENTRIES) {
-        const oldestKey = customPwaStore.keys().next().value;
-        if (oldestKey) customPwaStore.delete(oldestKey);
-      }
-      customPwaStore.set(safeId, entry);
-      const iconUrl = entry.iconBuffer ? `/api/pwa/icon/${safeId}.png?v=${version}` : entry.staticIcon180 || "/apple-touch-icon.png";
-      const manifestUrl = `/api/pwa/manifest/${safeId}.webmanifest?v=${version}`;
-      return res.json({ ok: true, iconUrl, manifestUrl, version });
+      import_fs.default.writeFileSync(import_path.default.join(PWA_DISK_CACHE_DIR, `${safeId}.json`), JSON.stringify(payload), "utf-8");
     } catch {
-      return res.status(400).json({ ok: false });
     }
-  });
-  app.get("/api/pwa/icon/:clientId.png", (req, res) => {
-    const safeId = sanitizePwaClientId(req.params.clientId);
-    const entry = customPwaStore.get(safeId);
-    if (entry?.iconBuffer) {
-      res.setHeader("Content-Type", entry.iconMime || "image/png");
-      res.setHeader("Cache-Control", "public, max-age=300");
-      return res.send(entry.iconBuffer);
+  };
+  const getCustomPwaEntry = (safeId) => {
+    const mem = customPwaStore.get(safeId);
+    if (mem) return mem;
+    try {
+      const filePath = import_path.default.join(PWA_DISK_CACHE_DIR, `${safeId}.json`);
+      if (!import_fs.default.existsSync(filePath)) return void 0;
+      const parsed = JSON.parse(import_fs.default.readFileSync(filePath, "utf-8"));
+      if (!parsed || typeof parsed !== "object") return void 0;
+      const entry = {
+        icon180Buffer: typeof parsed.icon180Base64 === "string" ? Buffer.from(parsed.icon180Base64, "base64") : void 0,
+        icon192Buffer: typeof parsed.icon192Base64 === "string" ? Buffer.from(parsed.icon192Base64, "base64") : void 0,
+        icon512Buffer: typeof parsed.icon512Base64 === "string" ? Buffer.from(parsed.icon512Base64, "base64") : void 0,
+        iconMime: typeof parsed.iconMime === "string" ? parsed.iconMime : "image/png",
+        staticPreset: parsed.staticPreset === "preset2" ? "preset2" : parsed.staticPreset === "preset1" ? "preset1" : void 0,
+        staticIcon180: typeof parsed.staticIcon180 === "string" ? parsed.staticIcon180 : void 0,
+        staticIcon192: typeof parsed.staticIcon192 === "string" ? parsed.staticIcon192 : void 0,
+        staticIcon512: typeof parsed.staticIcon512 === "string" ? parsed.staticIcon512 : void 0,
+        appName: typeof parsed.appName === "string" && parsed.appName.trim() ? parsed.appName.trim() : "Lovesick",
+        version: typeof parsed.version === "number" ? parsed.version : Date.now()
+      };
+      customPwaStore.set(safeId, entry);
+      return entry;
+    } catch {
+      return void 0;
     }
-    const fallbackPath = import_path.default.join(process.cwd(), "public", "apple-touch-icon.png");
-    return res.sendFile(fallbackPath, (err) => {
+  };
+  const extractPwaClientIdFromCookie = (req) => {
+    const cookieHeader = req.headers.cookie;
+    if (!cookieHeader) return null;
+    const parts = cookieHeader.split(";");
+    for (const part of parts) {
+      const [k, ...rest] = part.trim().split("=");
+      if (k === "lovesick_pwa_cid") {
+        const raw = decodeURIComponent(rest.join("=") || "");
+        const safe = raw.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48);
+        if (safe.length >= 6) return safe;
+      }
+    }
+    return null;
+  };
+  const sendStaticPublicFile = (res, filename) => {
+    const publicPath = import_path.default.join(process.cwd(), "public", filename);
+    return res.sendFile(publicPath, (err) => {
       if (err && !res.headersSent) {
-        const distFallback = import_path.default.join(process.cwd(), "dist", "apple-touch-icon.png");
-        res.sendFile(distFallback, () => {
+        const distPath = import_path.default.join(process.cwd(), "dist", filename);
+        res.sendFile(distPath, () => {
           if (!res.headersSent) res.status(404).end();
         });
       }
     });
-  });
-  app.get("/api/pwa/manifest/:clientId.webmanifest", (req, res) => {
-    const safeId = sanitizePwaClientId(req.params.clientId);
-    const entry = customPwaStore.get(safeId);
+  };
+  const buildManifestForClient = (safeId, entry) => {
     const appName = entry?.appName || "Lovesick";
     const shortName = appName.slice(0, 12);
     const v = entry?.version || 1;
-    const icons = entry?.iconBuffer ? [
+    const hasCustomIcon = Boolean(entry?.icon512Buffer || entry?.icon192Buffer || entry?.icon180Buffer);
+    const icons = hasCustomIcon ? [
       {
-        src: `/api/pwa/icon/${safeId}.png?v=${v}`,
+        src: `/api/pwa/icon/${safeId}-192.png?v=${v}`,
         sizes: "192x192",
-        type: entry.iconMime || "image/png",
+        type: entry?.iconMime || "image/png",
         purpose: "any"
       },
       {
-        src: `/api/pwa/icon/${safeId}.png?v=${v}`,
+        src: `/api/pwa/icon/${safeId}-512.png?v=${v}`,
         sizes: "512x512",
-        type: entry.iconMime || "image/png",
+        type: entry?.iconMime || "image/png",
         purpose: "any"
       }
-    ] : entry?.staticIcon512 === "/pwa-icon-2.png" ? [
-      { src: "/pwa-icon-2-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
-      { src: "/pwa-icon-2.png", sizes: "512x512", type: "image/png", purpose: "any" }
+    ] : entry?.staticPreset === "preset2" || entry?.staticIcon512 === "/pwa-icon-2.png" ? [
+      { src: `/pwa-icon-2-192.png?v=${v}`, sizes: "192x192", type: "image/png", purpose: "any" },
+      { src: `/pwa-icon-2.png?v=${v}`, sizes: "512x512", type: "image/png", purpose: "any" }
     ] : [
       { src: "/pwa-192x192.png", sizes: "192x192", type: "image/png", purpose: "any" },
       { src: "/pwa-512x512.png", sizes: "512x512", type: "image/png", purpose: "any" },
       { src: "/pwa-maskable-512x512.png", sizes: "512x512", type: "image/png", purpose: "maskable" }
     ];
-    res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
-    res.setHeader("Cache-Control", "no-cache");
-    return res.json({
+    return {
       id: "/",
       name: appName,
       short_name: shortName,
@@ -304,7 +343,154 @@ ${explanation}
       start_url: "/",
       scope: "/",
       icons
-    });
+    };
+  };
+  app.post("/api/pwa/custom-config", (req, res) => {
+    try {
+      const {
+        clientId,
+        iconDataUrl,
+        icon180DataUrl,
+        icon192DataUrl,
+        icon512DataUrl,
+        staticPreset,
+        appName
+      } = req.body || {};
+      const safeId = sanitizePwaClientId(clientId);
+      const safeName = String(appName || "Lovesick").trim().slice(0, 32) || "Lovesick";
+      const version = Date.now();
+      const entry = {
+        iconMime: "image/png",
+        appName: safeName,
+        version
+      };
+      const decoded512 = decodePwaDataUrl(icon512DataUrl || iconDataUrl);
+      const decoded192 = decodePwaDataUrl(icon192DataUrl);
+      const decoded180 = decodePwaDataUrl(icon180DataUrl);
+      if (decoded512 || decoded192 || decoded180) {
+        const fallback = decoded512 || decoded192 || decoded180;
+        entry.icon512Buffer = (decoded512 || fallback).buf;
+        entry.icon192Buffer = (decoded192 || fallback).buf;
+        entry.icon180Buffer = (decoded180 || decoded192 || fallback).buf;
+        entry.iconMime = fallback.mime;
+      } else if (staticPreset === "preset2") {
+        entry.staticPreset = "preset2";
+        entry.staticIcon180 = "/pwa-icon-2-180.png";
+        entry.staticIcon192 = "/pwa-icon-2-192.png";
+        entry.staticIcon512 = "/pwa-icon-2.png";
+      } else {
+        entry.staticPreset = "preset1";
+        entry.staticIcon180 = "/apple-touch-icon.png";
+        entry.staticIcon192 = "/pwa-192x192.png";
+        entry.staticIcon512 = "/pwa-512x512.png";
+      }
+      if (customPwaStore.has(safeId)) {
+        customPwaStore.delete(safeId);
+      } else if (customPwaStore.size >= MAX_CUSTOM_PWA_ENTRIES) {
+        const oldestKey = customPwaStore.keys().next().value;
+        if (oldestKey) customPwaStore.delete(oldestKey);
+      }
+      customPwaStore.set(safeId, entry);
+      persistCustomPwaToDisk(safeId, entry);
+      const hasCustom = Boolean(entry.icon512Buffer || entry.icon192Buffer || entry.icon180Buffer);
+      const icon180Url = hasCustom ? `/api/pwa/icon/${safeId}-180.png?v=${version}` : `${entry.staticIcon180 || "/apple-touch-icon.png"}?v=${version}`;
+      const icon192Url = hasCustom ? `/api/pwa/icon/${safeId}-192.png?v=${version}` : `${entry.staticIcon192 || "/pwa-192x192.png"}?v=${version}`;
+      const icon512Url = hasCustom ? `/api/pwa/icon/${safeId}-512.png?v=${version}` : `${entry.staticIcon512 || "/pwa-512x512.png"}?v=${version}`;
+      const manifestUrl = `/api/pwa/manifest/${safeId}.webmanifest?v=${version}`;
+      res.setHeader(
+        "Set-Cookie",
+        `lovesick_pwa_cid=${encodeURIComponent(safeId)}; Path=/; Max-Age=31536000; SameSite=Lax`
+      );
+      res.setHeader("Cache-Control", "no-store");
+      return res.json({
+        ok: true,
+        iconUrl: icon180Url,
+        icon180Url,
+        icon192Url,
+        icon512Url,
+        manifestUrl,
+        version
+      });
+    } catch {
+      return res.status(400).json({ ok: false });
+    }
+  });
+  const serveClientPwaIcon = (safeId, size, res) => {
+    const entry = getCustomPwaEntry(safeId);
+    const chosenBuf = size === "180" ? entry?.icon180Buffer || entry?.icon192Buffer || entry?.icon512Buffer : size === "192" ? entry?.icon192Buffer || entry?.icon512Buffer || entry?.icon180Buffer : entry?.icon512Buffer || entry?.icon192Buffer || entry?.icon180Buffer;
+    if (chosenBuf) {
+      res.setHeader("Content-Type", entry?.iconMime || "image/png");
+      res.setHeader("Cache-Control", "no-cache, must-revalidate");
+      return res.send(chosenBuf);
+    }
+    if (entry?.staticPreset === "preset2") {
+      const presetFile = size === "180" ? "pwa-icon-2-180.png" : size === "192" ? "pwa-icon-2-192.png" : "pwa-icon-2.png";
+      res.setHeader("Cache-Control", "no-cache, must-revalidate");
+      return sendStaticPublicFile(res, presetFile);
+    }
+    const fallbackFile = size === "180" ? "apple-touch-icon.png" : size === "192" ? "pwa-192x192.png" : "pwa-512x512.png";
+    return sendStaticPublicFile(res, fallbackFile);
+  };
+  app.get("/api/pwa/icon/:clientId-180.png", (req, res) => {
+    return serveClientPwaIcon(sanitizePwaClientId(req.params.clientId), "180", res);
+  });
+  app.get("/api/pwa/icon/:clientId-192.png", (req, res) => {
+    return serveClientPwaIcon(sanitizePwaClientId(req.params.clientId), "192", res);
+  });
+  app.get("/api/pwa/icon/:clientId-512.png", (req, res) => {
+    return serveClientPwaIcon(sanitizePwaClientId(req.params.clientId), "512", res);
+  });
+  app.get("/api/pwa/icon/:clientId.png", (req, res) => {
+    return serveClientPwaIcon(sanitizePwaClientId(req.params.clientId), "512", res);
+  });
+  app.get("/api/pwa/manifest/:clientId.webmanifest", (req, res) => {
+    const safeId = sanitizePwaClientId(req.params.clientId);
+    const entry = getCustomPwaEntry(safeId);
+    res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+    return res.json(buildManifestForClient(safeId, entry));
+  });
+  app.get("/manifest.webmanifest", (req, res, next) => {
+    const cid = extractPwaClientIdFromCookie(req);
+    if (!cid) return next();
+    const entry = getCustomPwaEntry(cid);
+    if (!entry) return next();
+    const isPureDefault = !entry.icon512Buffer && !entry.icon192Buffer && !entry.icon180Buffer && entry.staticPreset !== "preset2" && entry.appName === "Lovesick";
+    if (isPureDefault) return next();
+    res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+    res.setHeader("Vary", "Cookie");
+    return res.json(buildManifestForClient(cid, entry));
+  });
+  app.get(["/apple-touch-icon.png", "/apple-touch-icon-precomposed.png"], (req, res, next) => {
+    const cid = extractPwaClientIdFromCookie(req);
+    if (!cid) return next();
+    const entry = getCustomPwaEntry(cid);
+    if (!entry || !entry.icon180Buffer && !entry.icon192Buffer && !entry.icon512Buffer && entry.staticPreset !== "preset2") {
+      return next();
+    }
+    res.setHeader("Vary", "Cookie");
+    return serveClientPwaIcon(cid, "180", res);
+  });
+  app.get("/pwa-192x192.png", (req, res, next) => {
+    const cid = extractPwaClientIdFromCookie(req);
+    if (!cid) return next();
+    const entry = getCustomPwaEntry(cid);
+    if (!entry || !entry.icon192Buffer && !entry.icon512Buffer && !entry.icon180Buffer && entry.staticPreset !== "preset2") {
+      return next();
+    }
+    res.setHeader("Vary", "Cookie");
+    return serveClientPwaIcon(cid, "192", res);
+  });
+  app.get("/pwa-512x512.png", (req, res, next) => {
+    const cid = extractPwaClientIdFromCookie(req);
+    if (!cid) return next();
+    const entry = getCustomPwaEntry(cid);
+    if (!entry || !entry.icon512Buffer && !entry.icon192Buffer && !entry.icon180Buffer && entry.staticPreset !== "preset2") {
+      return next();
+    }
+    res.setHeader("Vary", "Cookie");
+    return serveClientPwaIcon(cid, "512", res);
   });
   app.post("/api/models", async (req, res) => {
     try {
@@ -3674,8 +3860,18 @@ ${customTitle ? `\u3010\u6307\u5B9A\u6807\u9898\u3011\uFF1A${customTitle}
     app.use(vite.middlewares);
   } else {
     const distPath = import_path.default.join(process.cwd(), "dist");
-    app.use(import_express.default.static(distPath));
+    app.use(
+      import_express.default.static(distPath, {
+        setHeaders: (res, filePath) => {
+          const base = import_path.default.basename(filePath);
+          if (base === "index.html" || base === "sw.js" || base === "registerSW.js" || base.endsWith(".webmanifest")) {
+            res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+          }
+        }
+      })
+    );
     app.get("*", (_req, res) => {
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
       res.sendFile(import_path.default.join(distPath, "index.html"));
     });
   }
