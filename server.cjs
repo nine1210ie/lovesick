@@ -616,7 +616,7 @@ ${userMemories.join("\n")}` : ""}
 ${persona ? `\u3010\u4F60\u7684\u5F53\u524D\u6027\u683C\u8BBE\u5B9A\u3011\uFF1A${persona}` : ""}
 \u3010\u91CD\u8981\u8868\u8FBE\u4E0E\u804A\u5929\u89C4\u5219\u3011\uFF1A
 1. \u8BF7\u5B8C\u5168\u4F9D\u636E\u4F60\u7684\u4EBA\u8BBE\u3001\u6027\u683C\u4E0E\u60C5\u611F\u503E\u5411\u56DE\u590D\u3002
-2. \u65E5\u5E38\u666E\u901A\u5BF9\u8BDD\u8BF7\u3010\u4E00\u53E5\u4E00\u53E5\u3011\u53D1\u9001\uFF0C\u53E5\u5B50\u7B80\u77ED\u53E3\u8BED\u5316\uFF0C\u7528\u6362\u884C\u7B26\u5206\u9694\u4E0D\u540C\u7684\u5355\u53E5\uFF1B\u4F46\u82E5\u6B63\u5728\u64B0\u5199\u624B\u5199\u4FE1\u4EF6\u5361\u7247 [letter:\u4FE1\u4EF6\u6807\u9898|\u4FE1\u4EF6\u6B63\u6587|\u4FE1\u7EB8\u6B3E\u5F0F|\u706B\u6F06\u5370\u7AE0]\uFF0C\u5199\u4FE1\u6B63\u6587\u7684\u5B57\u6570\u4E0D\u8BBE\u4E0A\u9650\uFF08\u53EF\u6839\u636E\u4EBA\u8BBE\u4E0E\u8FD1\u671F\u804A\u5929\u8BB0\u5FC6\u81EA\u7531\u6325\u6D12\u957F\u7BC7\u5E45\u4FE1\u4EF6\uFF0C\u6B63\u6587\u5185\u4F7F\u7528 \\n \u8868\u793A\u5206\u6BB5\uFF0C\u6574\u6761 [letter:...] \u6307\u4EE4\u4FDD\u6301\u5728\u540C\u4E00\u884C\u5185\uFF09\u3002
+2. \u65E5\u5E38\u666E\u901A\u5BF9\u8BDD\u5E38\u89C4\u8BF7\u3010\u4E00\u53E5\u4E00\u53E5\u3011\u53D1\u9001\uFF08\u4E00\u53E5\u7B97\u4E00\u6761\uFF0C\u7528\u6362\u884C\u7B26\u5206\u9694\u4E0D\u540C\u7684\u5355\u53E5\uFF09\uFF1B\u4F46\u82E5\u89E6\u53CA\u5230\u60F3\u503E\u8BC9\u3001\u8BE6\u7EC6\u89E3\u91CA\u3001\u8868\u767D\u6216\u5199\u4E00\u5927\u957F\u6BB5\u5B8C\u6574\u5185\u5BB9\u65F6\uFF0C\u4E5F\u53EF\u4EE5\u5C06\u3010\u4E00\u6574\u6BB5\u8BDD\u3011\u653E\u5728\u540C\u4E00\u884C\u4F5C\u4E3A\u4E00\u4E2A\u6D88\u606F\u6C14\u6CE1\u53D1\u9001\uFF08\u957F\u6BB5\u5185\u90E8\u4E0D\u8981\u7528\u6362\u884C\u7B26\u62C6\u788E\uFF09\u3002\u4F46\u82E5\u6B63\u5728\u64B0\u5199\u624B\u5199\u4FE1\u4EF6\u5361\u7247 [letter:\u4FE1\u4EF6\u6807\u9898|\u4FE1\u4EF6\u6B63\u6587|\u4FE1\u7EB8\u6B3E\u5F0F|\u706B\u6F06\u5370\u7AE0]\uFF0C\u5199\u4FE1\u6B63\u6587\u7684\u5B57\u6570\u4E0D\u8BBE\u4E0A\u9650\uFF08\u53EF\u6839\u636E\u4EBA\u8BBE\u4E0E\u8FD1\u671F\u804A\u5929\u8BB0\u5FC6\u81EA\u7531\u6325\u6D12\u957F\u7BC7\u5E45\u4FE1\u4EF6\uFF0C\u6B63\u6587\u5185\u4F7F\u7528 \\n \u8868\u793A\u5206\u6BB5\uFF0C\u6574\u6761 [letter:...] \u6307\u4EE4\u4FDD\u6301\u5728\u540C\u4E00\u884C\u5185\uFF09\u3002
 3. \u666E\u901A\u5BF9\u8BDD\u4E2D\u7684\u52A8\u4F5C\u4E0E\u795E\u6001\u63CF\u5199\u4E0D\u8981\u6DFB\u52A0\u62EC\u53F7\u7B26\u53F7\uFF0C\u4F46\u529F\u80FD\u5361\u7247\u6307\u4EE4\uFF08\u5982 [letter:...]\u3001[transfer:...]\u3001[family_card:...]\u3001[sticker:...]\u3001[ACTION:...]\uFF09\u5FC5\u987B\u4E25\u683C\u4F7F\u7528\u82F1\u6587\u65B9\u62EC\u53F7 [ \u548C ] \u51C6\u786E\u8F93\u51FA\u3002`;
       const normalizedMessages = (Array.isArray(messages) ? messages : []).map((m) => ({
         role: m?.role === "user" ? "user" : "assistant",
@@ -3833,6 +3833,79 @@ ${customTitle ? `\u3010\u6307\u5B9A\u6807\u9898\u3011\uFF1A${customTitle}
       return res.status(200).json({
         ok: false,
         error: err?.name === "AbortError" ? "\u8BFB\u53D6\u94FE\u63A5\u8D85\u65F6\uFF0C\u8BF7\u68C0\u67E5\u94FE\u63A5\u662F\u5426\u53EF\u8BBF\u95EE" : "\u8BFB\u53D6\u94FE\u63A5\u4FE1\u606F\u5931\u8D25"
+      });
+    }
+  });
+  app.post("/api/netease-proxy", async (req, res) => {
+    try {
+      const { baseUrl, endpoint, params, cookie } = req.body || {};
+      const rawBase = String(baseUrl || "").trim().replace(/\/+$/, "");
+      const rawEndpoint = String(endpoint || "").trim();
+      if (!rawBase || !/^https?:\/\//i.test(rawBase)) {
+        return res.status(400).json({ code: 400, message: "\u8BF7\u586B\u5199\u6709\u6548\u7684 HTTP/HTTPS API \u670D\u52A1\u5730\u5740" });
+      }
+      if (!/^\/[a-zA-Z0-9_/-]{1,80}$/.test(rawEndpoint)) {
+        return res.status(400).json({ code: 400, message: "\u4E0D\u652F\u6301\u7684\u63A5\u53E3\u8DEF\u5F84" });
+      }
+      const safeBaseUrl = await validateSafePublicUrlWithDns(rawBase);
+      if (!safeBaseUrl) {
+        return res.status(400).json({ code: 400, message: "API \u5730\u5740\u4E0D\u53EF\u8BBF\u95EE\u6216\u5C5E\u4E8E\u53D7\u9650\u5185\u7F51\u5730\u5740" });
+      }
+      const basePath = safeBaseUrl.pathname.replace(/\/+$/, "");
+      const targetUrl = new URL(`${safeBaseUrl.origin}${basePath}${rawEndpoint}`);
+      const safeParams = {};
+      if (params && typeof params === "object" && !Array.isArray(params)) {
+        for (const [k, v] of Object.entries(params)) {
+          if (v !== void 0 && v !== null && v !== "") {
+            const strVal = String(v);
+            safeParams[k] = strVal;
+            targetUrl.searchParams.set(k, strVal);
+          }
+        }
+      }
+      const cookieStr = typeof cookie === "string" ? cookie.trim() : "";
+      if (!targetUrl.searchParams.has("timestamp")) {
+        targetUrl.searchParams.set("timestamp", String(Date.now()));
+      }
+      if (cookieStr && targetUrl.toString().length + encodeURIComponent(cookieStr).length < 3800) {
+        targetUrl.searchParams.set("cookie", cookieStr);
+      }
+      const bodyPayload = { ...safeParams };
+      if (cookieStr) {
+        bodyPayload.cookie = cookieStr;
+      }
+      const headers = {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        "User-Agent": LINK_UA_DESKTOP
+      };
+      if (cookieStr) {
+        headers.Cookie = cookieStr;
+      }
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 12e3);
+      try {
+        const upstreamResp = await fetch(targetUrl.toString(), {
+          method: "POST",
+          headers,
+          body: JSON.stringify(bodyPayload),
+          signal: controller.signal
+        });
+        const text = await upstreamResp.text();
+        let parsed = null;
+        try {
+          parsed = JSON.parse(text);
+        } catch {
+          parsed = { code: upstreamResp.status, message: text.slice(0, 300) || "\u4E0A\u6E38\u63A5\u53E3\u8FD4\u56DE\u975E JSON \u6570\u636E" };
+        }
+        return res.status(upstreamResp.ok ? 200 : upstreamResp.status).json(parsed);
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch (err) {
+      return res.status(502).json({
+        code: 502,
+        message: err?.name === "AbortError" ? "\u8BF7\u6C42\u7F51\u6613\u4E91 API \u8D85\u65F6" : "\u65E0\u6CD5\u8FDE\u63A5\u7F51\u6613\u4E91 API \u670D\u52A1\uFF0C\u8BF7\u68C0\u67E5\u63A5\u53E3\u5730\u5740"
       });
     }
   });
