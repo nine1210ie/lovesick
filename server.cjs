@@ -3863,11 +3863,17 @@ ${customTitle ? `\u3010\u6307\u5B9A\u6807\u9898\u3011\uFF1A${customTitle}
           }
         }
       }
-      const cookieStr = typeof cookie === "string" ? cookie.trim() : "";
+      const rawCookieStr = typeof cookie === "string" ? cookie.replace(/[\r\n]+/g, " ").trim() : "";
+      const cookieStr = rawCookieStr.split(";").map((part) => part.trim()).filter((part) => {
+        const eqIdx = part.indexOf("=");
+        if (eqIdx <= 0) return false;
+        const k = part.slice(0, eqIdx).trim().toLowerCase();
+        return !["max-age", "expires", "path", "domain", "httponly", "secure", "samesite", "priority"].includes(k);
+      }).join("; ") || rawCookieStr;
       if (!targetUrl.searchParams.has("timestamp")) {
         targetUrl.searchParams.set("timestamp", String(Date.now()));
       }
-      if (cookieStr && targetUrl.toString().length + encodeURIComponent(cookieStr).length < 3800) {
+      if (cookieStr && targetUrl.toString().length + encodeURIComponent(cookieStr).length < 1800) {
         targetUrl.searchParams.set("cookie", cookieStr);
       }
       const bodyPayload = { ...safeParams };
@@ -3879,11 +3885,11 @@ ${customTitle ? `\u3010\u6307\u5B9A\u6807\u9898\u3011\uFF1A${customTitle}
         Accept: "application/json",
         "User-Agent": LINK_UA_DESKTOP
       };
-      if (cookieStr) {
+      if (cookieStr && !/[^\x20-\x7e]/.test(cookieStr)) {
         headers.Cookie = cookieStr;
       }
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 12e3);
+      const timer = setTimeout(() => controller.abort(), 18e3);
       try {
         const upstreamResp = await fetch(targetUrl.toString(), {
           method: "POST",
