@@ -200,10 +200,24 @@ ${explanation}
   const serverBootTime = Date.now();
   const resolveAppBuildVersion = () => {
     try {
+      const distVersionPath = import_path.default.join(process.cwd(), "dist", "version.json");
+      if (import_fs.default.existsSync(distVersionPath)) {
+        const parsed = JSON.parse(import_fs.default.readFileSync(distVersionPath, "utf-8"));
+        if (parsed && typeof parsed.version === "string" && parsed.version.trim()) {
+          return parsed.version.trim();
+        }
+      }
       const distIndexPath = import_path.default.join(process.cwd(), "dist", "index.html");
       if (import_fs.default.existsSync(distIndexPath)) {
         const stat = import_fs.default.statSync(distIndexPath);
         return `build-${Math.floor(stat.mtimeMs)}-${stat.size}`;
+      }
+      const publicVersionPath = import_path.default.join(process.cwd(), "public", "version.json");
+      if (import_fs.default.existsSync(publicVersionPath)) {
+        const parsed = JSON.parse(import_fs.default.readFileSync(publicVersionPath, "utf-8"));
+        if (parsed && typeof parsed.version === "string" && parsed.version.trim()) {
+          return parsed.version.trim();
+        }
       }
     } catch {
     }
@@ -3939,18 +3953,30 @@ ${customTitle ? `\u3010\u6307\u5B9A\u6807\u9898\u3011\uFF1A${customTitle}
     app.use(vite.middlewares);
   } else {
     const distPath = import_path.default.join(process.cwd(), "dist");
+    const distAssetsDir = import_path.default.join(distPath, "assets");
+    const distAiStudioAssetsDir = import_path.default.join(distAssetsDir, "aistudio");
     app.use(
       import_express.default.static(distPath, {
         setHeaders: (res, filePath) => {
           const base = import_path.default.basename(filePath);
-          if (base === "index.html" || base === "sw.js" || base === "registerSW.js" || base.endsWith(".webmanifest")) {
+          if (base === "version.json") {
             res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+            res.setHeader("Pragma", "no-cache");
+            res.setHeader("Expires", "0");
+          } else if (base === "index.html" || base === "sw.js" || base === "registerSW.js" || base === "manifest.json" || base.endsWith(".webmanifest")) {
+            res.setHeader("Cache-Control", "public, max-age=0, must-revalidate");
+            res.setHeader("Pragma", "no-cache");
+            res.setHeader("Expires", "0");
+          } else if (filePath.startsWith(distAssetsDir + import_path.default.sep) && !filePath.startsWith(distAiStudioAssetsDir + import_path.default.sep)) {
+            res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
           }
         }
       })
     );
     app.get("*", (_req, res) => {
-      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+      res.setHeader("Cache-Control", "public, max-age=0, must-revalidate");
+      res.setHeader("Pragma", "no-cache");
+      res.setHeader("Expires", "0");
       res.sendFile(import_path.default.join(distPath, "index.html"));
     });
   }
